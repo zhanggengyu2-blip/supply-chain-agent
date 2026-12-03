@@ -1,0 +1,3236 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "供应链模拟接口",
+    "version": "0.2.0"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:9100",
+      "description": "本地模拟服务"
+    }
+  ],
+  "paths": {
+    "/api/suppliers/page": {
+      "get": {
+        "tags": [
+          "供应商"
+        ],
+        "summary": "按名称或编码分页查询供应商",
+        "operationId": "list_suppliers_api_suppliers_page_get",
+        "parameters": [
+          {
+            "name": "current",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Current"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 10,
+              "title": "Size"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按名称模糊匹配",
+              "examples": [
+                "华东"
+              ],
+              "title": "Name"
+            },
+            "description": "按名称模糊匹配"
+          },
+          {
+            "name": "supplierCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按供应商编码精确匹配",
+              "examples": [
+                "SUP-201"
+              ],
+              "title": "Suppliercode"
+            },
+            "description": "按供应商编码精确匹配"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 1,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "creditRating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "A",
+                    "B",
+                    "C",
+                    "D"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Creditrating"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_Page_SupplierSummary__"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "success",
+                  "data": {
+                    "records": [
+                      {
+                        "contactPerson": "王某",
+                        "email": "purchasing@example.test",
+                        "address": "上海市",
+                        "id": 201,
+                        "supplierCode": "SUP-201",
+                        "name": "华东精密零部件有限公司",
+                        "status": 1,
+                        "creditRating": "A"
+                      }
+                    ],
+                    "total": 1,
+                    "current": 1,
+                    "size": 10,
+                    "pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/parts/page": {
+      "get": {
+        "tags": [
+          "单品"
+        ],
+        "summary": "按名称或编码分页查询单品",
+        "operationId": "list_parts_api_parts_page_get",
+        "parameters": [
+          {
+            "name": "current",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Current"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 10,
+              "title": "Size"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按名称模糊匹配",
+              "examples": [
+                "火花塞"
+              ],
+              "title": "Name"
+            },
+            "description": "按名称模糊匹配"
+          },
+          {
+            "name": "partCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按单品编码精确匹配",
+              "examples": [
+                "PART-301"
+              ],
+              "title": "Partcode"
+            },
+            "description": "按单品编码精确匹配"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "supplierId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplierid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_Page_Part__"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "success",
+                  "data": {
+                    "records": [
+                      {
+                        "model": "IR-8",
+                        "specification": "M10×1.0",
+                        "suggestedRetailPrice": 39.9,
+                        "stockWarningValue": 20,
+                        "id": 301,
+                        "partCode": "PART-301",
+                        "name": "铱金火花塞",
+                        "unit": "件",
+                        "purchasePrice": 25.5,
+                        "category": "发动机系统",
+                        "supplierId": 201
+                      }
+                    ],
+                    "total": 1,
+                    "current": 1,
+                    "size": 10,
+                    "pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/warehouses": {
+      "get": {
+        "tags": [
+          "仓库"
+        ],
+        "summary": "查询仓库",
+        "operationId": "list_warehouses_api_warehouses_get",
+        "parameters": [
+          {
+            "name": "warehouseCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "SH"
+              ],
+              "title": "Warehousecode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_list_Warehouse__"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "success",
+                  "data": [
+                    {
+                      "warehouseCode": "SH",
+                      "name": "上海仓",
+                      "company": "供应链样例公司"
+                    },
+                    {
+                      "warehouseCode": "GZ",
+                      "name": "广州仓",
+                      "company": "供应链样例公司"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventory/page": {
+      "get": {
+        "tags": [
+          "库存"
+        ],
+        "summary": "按单品、仓库或库位查询库存",
+        "operationId": "list_inventory_api_inventory_page_get",
+        "parameters": [
+          {
+            "name": "current",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Current"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 10,
+              "title": "Size"
+            }
+          },
+          {
+            "name": "partName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "火花塞"
+              ],
+              "title": "Partname"
+            }
+          },
+          {
+            "name": "partCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "PART-301"
+              ],
+              "title": "Partcode"
+            }
+          },
+          {
+            "name": "warehouseCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "SH"
+              ],
+              "title": "Warehousecode"
+            }
+          },
+          {
+            "name": "warehouseLocation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "SH-A01"
+              ],
+              "title": "Warehouselocation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_Page_InventoryRow__"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "success",
+                  "data": {
+                    "records": [
+                      {
+                        "id": 401,
+                        "partId": 301,
+                        "currentQuantity": 12,
+                        "reservedQuantity": 2,
+                        "orderedQuantity": 0,
+                        "projectedQuantity": 10,
+                        "safetyStock": 20,
+                        "warehouseCode": "SH",
+                        "warehouseLocation": "SH-A01",
+                        "partDetail": {
+                          "id": 301,
+                          "partCode": "PART-301",
+                          "name": "铱金火花塞",
+                          "unit": "件",
+                          "purchasePrice": 25.5,
+                          "category": "发动机系统"
+                        }
+                      }
+                    ],
+                    "total": 1,
+                    "current": 1,
+                    "size": 10,
+                    "pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/page": {
+      "get": {
+        "tags": [
+          "采购订单"
+        ],
+        "summary": "分页查询采购订单表头",
+        "operationId": "list_purchase_orders_api_orders_page_get",
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Startdate"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Enddate"
+            }
+          },
+          {
+            "name": "current",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Current"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 10,
+              "title": "Size"
+            }
+          },
+          {
+            "name": "orderNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "PO20261120001"
+              ],
+              "title": "Ordernumber"
+            }
+          },
+          {
+            "name": "supplierId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                201
+              ],
+              "title": "Supplierid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 4,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_Page_PurchaseOrder__"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "success",
+                  "data": {
+                    "records": [
+                      {
+                        "id": 701,
+                        "orderNumber": "PO20261120001",
+                        "supplierId": 201,
+                        "totalAmount": 255.0,
+                        "status": 0,
+                        "orderTime": "2026-11-20 10:30:00",
+                        "remark": "11 月常规补货",
+                        "orderDetail": [
+                          {
+                            "partId": 301,
+                            "quantity": 10,
+                            "unitPrice": 25.5
+                          }
+                        ]
+                      }
+                    ],
+                    "total": 1,
+                    "current": 1,
+                    "size": 10,
+                    "pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/suppliers/get/{id}": {
+      "get": {
+        "tags": [
+          "供应商"
+        ],
+        "summary": "查询供应商详情",
+        "operationId": "get_supplier_api_suppliers_get__id__get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_Supplier_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/suppliers/create": {
+      "post": {
+        "tags": [
+          "供应商"
+        ],
+        "summary": "创建模拟供应商",
+        "operationId": "create_supplier_api_suppliers_create_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_Supplier_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/suppliers/update-status/{id}": {
+      "patch": {
+        "tags": [
+          "供应商"
+        ],
+        "summary": "更新模拟供应商状态",
+        "operationId": "update_supplier_status_api_suppliers_update_status__id__patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_StatusUpdate_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/parts/get/{id}": {
+      "get": {
+        "tags": [
+          "单品"
+        ],
+        "summary": "查询零部件详情",
+        "operationId": "get_part_api_parts_get__id__get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_PartDetail_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/parts/supplier/{supplier_id}": {
+      "get": {
+        "tags": [
+          "单品"
+        ],
+        "summary": "查询供应商的零部件",
+        "operationId": "parts_by_supplier_api_parts_supplier__supplier_id__get",
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Supplier Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_list_Part__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/parts/create": {
+      "post": {
+        "tags": [
+          "单品"
+        ],
+        "summary": "创建模拟零部件",
+        "operationId": "create_part_api_parts_create_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_PartDetail_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/create": {
+      "post": {
+        "tags": [
+          "采购订单"
+        ],
+        "summary": "创建模拟采购订单",
+        "operationId": "create_order_api_orders_create_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseOrderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_PurchaseOrderDetail_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/update/{id}": {
+      "put": {
+        "tags": [
+          "采购订单"
+        ],
+        "summary": "更新模拟采购订单",
+        "operationId": "update_order_api_orders_update__id__put",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseOrderInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_PurchaseOrderDetail_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/get/{id}": {
+      "get": {
+        "tags": [
+          "采购订单"
+        ],
+        "summary": "查询采购订单详情",
+        "operationId": "get_order_api_orders_get__id__get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_PurchaseOrderDetail_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/search-details": {
+      "get": {
+        "tags": [
+          "采购订单"
+        ],
+        "summary": "搜索采购订单明细",
+        "operationId": "search_order_details_api_orders_search_details_get",
+        "parameters": [
+          {
+            "name": "partName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Partname"
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Startdate"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Enddate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_list_OrderLineResult__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/statistics": {
+      "get": {
+        "tags": [
+          "采购订单"
+        ],
+        "summary": "查询采购统计",
+        "operationId": "order_statistics_api_orders_statistics_get",
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Startdate"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Enddate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_OrderStatistics_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/update-status/{id}": {
+      "patch": {
+        "tags": [
+          "采购订单"
+        ],
+        "summary": "更新模拟采购订单状态",
+        "operationId": "update_order_status_api_orders_update_status__id__patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_OrderStatusUpdate_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventory/warning": {
+      "get": {
+        "tags": [
+          "库存"
+        ],
+        "summary": "查询库存预警",
+        "operationId": "inventory_warning_api_inventory_warning_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_list_InventoryRow__"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventory/check": {
+      "get": {
+        "tags": [
+          "库存"
+        ],
+        "summary": "查询库存盘点汇总",
+        "operationId": "inventory_check_api_inventory_check_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_InventorySummary_"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventory/inbound": {
+      "post": {
+        "tags": [
+          "库存"
+        ],
+        "summary": "模拟入库",
+        "operationId": "inventory_inbound_api_inventory_inbound_post",
+        "parameters": [
+          {
+            "name": "partId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Partid"
+            }
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Quantity"
+            }
+          },
+          {
+            "name": "warehouseLocation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Warehouselocation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_InventoryRecord_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventory/outbound": {
+      "post": {
+        "tags": [
+          "库存"
+        ],
+        "summary": "模拟出库",
+        "operationId": "inventory_outbound_api_inventory_outbound_post",
+        "parameters": [
+          {
+            "name": "partId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Partid"
+            }
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Quantity"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_InventoryRecord_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventory/get/{id}": {
+      "get": {
+        "tags": [
+          "库存"
+        ],
+        "summary": "查询单条库存详情",
+        "operationId": "get_inventory_api_inventory_get__id__get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Success_InventoryRow_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "InventoryRecord": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "partId": {
+            "type": "integer",
+            "title": "Partid"
+          },
+          "currentQuantity": {
+            "type": "integer",
+            "title": "Currentquantity"
+          },
+          "reservedQuantity": {
+            "type": "integer",
+            "title": "Reservedquantity"
+          },
+          "orderedQuantity": {
+            "type": "integer",
+            "title": "Orderedquantity"
+          },
+          "projectedQuantity": {
+            "type": "integer",
+            "title": "Projectedquantity"
+          },
+          "safetyStock": {
+            "type": "integer",
+            "title": "Safetystock"
+          },
+          "warehouseCode": {
+            "type": "string",
+            "title": "Warehousecode"
+          },
+          "warehouseLocation": {
+            "type": "string",
+            "title": "Warehouselocation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "partId",
+          "currentQuantity",
+          "reservedQuantity",
+          "orderedQuantity",
+          "projectedQuantity",
+          "safetyStock",
+          "warehouseCode",
+          "warehouseLocation"
+        ],
+        "title": "InventoryRecord"
+      },
+      "InventoryRow": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "partId": {
+            "type": "integer",
+            "title": "Partid"
+          },
+          "currentQuantity": {
+            "type": "integer",
+            "title": "Currentquantity"
+          },
+          "reservedQuantity": {
+            "type": "integer",
+            "title": "Reservedquantity"
+          },
+          "orderedQuantity": {
+            "type": "integer",
+            "title": "Orderedquantity"
+          },
+          "projectedQuantity": {
+            "type": "integer",
+            "title": "Projectedquantity"
+          },
+          "safetyStock": {
+            "type": "integer",
+            "title": "Safetystock"
+          },
+          "warehouseCode": {
+            "type": "string",
+            "title": "Warehousecode"
+          },
+          "warehouseLocation": {
+            "type": "string",
+            "title": "Warehouselocation"
+          },
+          "partDetail": {
+            "$ref": "#/components/schemas/PartSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "partId",
+          "currentQuantity",
+          "reservedQuantity",
+          "orderedQuantity",
+          "projectedQuantity",
+          "safetyStock",
+          "warehouseCode",
+          "warehouseLocation",
+          "partDetail"
+        ],
+        "title": "InventoryRow"
+      },
+      "InventorySummary": {
+        "properties": {
+          "totalSkuCount": {
+            "type": "integer",
+            "title": "Totalskucount"
+          },
+          "warningCount": {
+            "type": "integer",
+            "title": "Warningcount"
+          },
+          "totalInventoryValue": {
+            "type": "number",
+            "title": "Totalinventoryvalue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "totalSkuCount",
+          "warningCount",
+          "totalInventoryValue"
+        ],
+        "title": "InventorySummary"
+      },
+      "OrderLine": {
+        "properties": {
+          "partId": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Partid"
+          },
+          "quantity": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Quantity"
+          },
+          "unitPrice": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Unitprice"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "partId",
+          "quantity",
+          "unitPrice"
+        ],
+        "title": "OrderLine"
+      },
+      "OrderLineResult": {
+        "properties": {
+          "partId": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Partid"
+          },
+          "quantity": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Quantity"
+          },
+          "unitPrice": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Unitprice"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          },
+          "orderId": {
+            "type": "integer",
+            "title": "Orderid"
+          },
+          "orderNumber": {
+            "type": "string",
+            "title": "Ordernumber"
+          },
+          "orderTime": {
+            "type": "string",
+            "title": "Ordertime"
+          },
+          "partDetail": {
+            "$ref": "#/components/schemas/PartSummary"
+          },
+          "supplierDetail": {
+            "$ref": "#/components/schemas/OrderSupplierSummary"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "partId",
+          "quantity",
+          "unitPrice",
+          "orderId",
+          "orderNumber",
+          "orderTime",
+          "partDetail",
+          "supplierDetail"
+        ],
+        "title": "OrderLineResult"
+      },
+      "OrderStatistics": {
+        "properties": {
+          "totalOrders": {
+            "type": "integer",
+            "title": "Totalorders"
+          },
+          "totalAmount": {
+            "type": "number",
+            "title": "Totalamount"
+          },
+          "statusCounts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Statuscounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "totalOrders",
+          "totalAmount",
+          "statusCounts"
+        ],
+        "title": "OrderStatistics"
+      },
+      "OrderStatusUpdate": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status"
+          },
+          "orderNumber": {
+            "type": "string",
+            "title": "Ordernumber"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "orderNumber"
+        ],
+        "title": "OrderStatusUpdate"
+      },
+      "OrderSupplierSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "supplierCode": {
+            "type": "string",
+            "title": "Suppliercode"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "supplierCode",
+          "name"
+        ],
+        "title": "OrderSupplierSummary"
+      },
+      "Page_InventoryRow_": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/InventoryRow"
+            },
+            "type": "array",
+            "title": "Records"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "current": {
+            "type": "integer",
+            "title": "Current"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "records",
+          "total",
+          "current",
+          "size",
+          "pages"
+        ],
+        "title": "Page[InventoryRow]"
+      },
+      "Page_Part_": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "type": "array",
+            "title": "Records"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "current": {
+            "type": "integer",
+            "title": "Current"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "records",
+          "total",
+          "current",
+          "size",
+          "pages"
+        ],
+        "title": "Page[Part]"
+      },
+      "Page_PurchaseOrder_": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseOrder"
+            },
+            "type": "array",
+            "title": "Records"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "current": {
+            "type": "integer",
+            "title": "Current"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "records",
+          "total",
+          "current",
+          "size",
+          "pages"
+        ],
+        "title": "Page[PurchaseOrder]"
+      },
+      "Page_SupplierSummary_": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/SupplierSummary"
+            },
+            "type": "array",
+            "title": "Records"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "current": {
+            "type": "integer",
+            "title": "Current"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "records",
+          "total",
+          "current",
+          "size",
+          "pages"
+        ],
+        "title": "Page[SupplierSummary]"
+      },
+      "Part": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "partCode": {
+            "type": "string",
+            "title": "Partcode"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "purchasePrice": {
+            "type": "number",
+            "title": "Purchaseprice"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "supplierId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplierid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "partCode",
+          "name",
+          "unit",
+          "purchasePrice",
+          "category"
+        ],
+        "title": "Part"
+      },
+      "PartCreate": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "specification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specification"
+          },
+          "suggestedRetailPrice": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestedretailprice"
+          },
+          "stockWarningValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stockwarningvalue"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "partCode": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Partcode"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "purchasePrice": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Purchaseprice"
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Unit",
+            "default": "件"
+          },
+          "supplierId": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplierid"
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Category",
+            "default": "未分类"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "partCode",
+          "name",
+          "purchasePrice"
+        ],
+        "title": "PartCreate"
+      },
+      "PartDetail": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "specification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specification"
+          },
+          "suggestedRetailPrice": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestedretailprice"
+          },
+          "stockWarningValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stockwarningvalue"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "partCode": {
+            "type": "string",
+            "title": "Partcode"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "purchasePrice": {
+            "type": "number",
+            "title": "Purchaseprice"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "supplierId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplierid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "partCode",
+          "name",
+          "unit",
+          "purchasePrice",
+          "category"
+        ],
+        "title": "PartDetail"
+      },
+      "PartSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "partCode": {
+            "type": "string",
+            "title": "Partcode"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "purchasePrice": {
+            "type": "number",
+            "title": "Purchaseprice"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "partCode",
+          "name",
+          "unit",
+          "purchasePrice",
+          "category"
+        ],
+        "title": "PartSummary"
+      },
+      "PurchaseOrder": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "orderNumber": {
+            "type": "string",
+            "title": "Ordernumber"
+          },
+          "supplierId": {
+            "type": "integer",
+            "title": "Supplierid"
+          },
+          "totalAmount": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Totalamount"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "title": "Status"
+          },
+          "orderTime": {
+            "type": "string",
+            "title": "Ordertime",
+            "description": "单据时间，格式 yyyy-MM-dd HH:mm:ss"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "orderNumber",
+          "supplierId",
+          "totalAmount",
+          "status",
+          "orderTime",
+          "remark"
+        ],
+        "title": "PurchaseOrder"
+      },
+      "PurchaseOrderDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "orderNumber": {
+            "type": "string",
+            "title": "Ordernumber"
+          },
+          "supplierId": {
+            "type": "integer",
+            "title": "Supplierid"
+          },
+          "totalAmount": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Totalamount"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "title": "Status"
+          },
+          "orderTime": {
+            "type": "string",
+            "title": "Ordertime",
+            "description": "单据时间，格式 yyyy-MM-dd HH:mm:ss"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          },
+          "orderDetail": {
+            "items": {
+              "$ref": "#/components/schemas/OrderLine"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Orderdetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "orderNumber",
+          "supplierId",
+          "totalAmount",
+          "status",
+          "orderTime",
+          "remark",
+          "orderDetail"
+        ],
+        "title": "PurchaseOrderDetail"
+      },
+      "PurchaseOrderInput": {
+        "properties": {
+          "orderNumber": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Ordernumber"
+          },
+          "totalAmount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalamount"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "title": "Status",
+            "default": 0
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          },
+          "orderDetail": {
+            "items": {
+              "$ref": "#/components/schemas/OrderLine"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Orderdetail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "orderNumber",
+          "orderDetail"
+        ],
+        "title": "PurchaseOrderInput"
+      },
+      "StatusUpdate": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "StatusUpdate"
+      },
+      "Success_InventoryRecord_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/InventoryRecord"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[InventoryRecord]"
+      },
+      "Success_InventoryRow_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/InventoryRow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[InventoryRow]"
+      },
+      "Success_InventorySummary_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/InventorySummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[InventorySummary]"
+      },
+      "Success_OrderStatistics_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/OrderStatistics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[OrderStatistics]"
+      },
+      "Success_OrderStatusUpdate_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/OrderStatusUpdate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[OrderStatusUpdate]"
+      },
+      "Success_Page_InventoryRow__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Page_InventoryRow_"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[Page[InventoryRow]]"
+      },
+      "Success_Page_Part__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Page_Part_"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[Page[Part]]"
+      },
+      "Success_Page_PurchaseOrder__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Page_PurchaseOrder_"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[Page[PurchaseOrder]]"
+      },
+      "Success_Page_SupplierSummary__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Page_SupplierSummary_"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[Page[SupplierSummary]]"
+      },
+      "Success_PartDetail_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PartDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[PartDetail]"
+      },
+      "Success_PurchaseOrderDetail_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PurchaseOrderDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[PurchaseOrderDetail]"
+      },
+      "Success_StatusUpdate_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/StatusUpdate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[StatusUpdate]"
+      },
+      "Success_Supplier_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Supplier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[Supplier]"
+      },
+      "Success_list_InventoryRow__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/InventoryRow"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[list[InventoryRow]]"
+      },
+      "Success_list_OrderLineResult__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/OrderLineResult"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[list[OrderLineResult]]"
+      },
+      "Success_list_Part__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[list[Part]]"
+      },
+      "Success_list_Warehouse__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "const": 200,
+            "title": "Code",
+            "default": 200
+          },
+          "message": {
+            "type": "string",
+            "const": "success",
+            "title": "Message",
+            "default": "success"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Warehouse"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "Success[list[Warehouse]]"
+      },
+      "Supplier": {
+        "properties": {
+          "contactPerson": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contactperson"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "supplierCode": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Suppliercode"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "title": "Status",
+            "default": 1
+          },
+          "creditRating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B",
+                  "C",
+                  "D"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creditrating"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "supplierCode",
+          "name"
+        ],
+        "title": "Supplier"
+      },
+      "SupplierCreate": {
+        "properties": {
+          "contactPerson": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contactperson"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "supplierCode": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Suppliercode"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "title": "Status",
+            "default": 1
+          },
+          "creditRating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B",
+                  "C",
+                  "D"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creditrating"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "supplierCode",
+          "name"
+        ],
+        "title": "SupplierCreate"
+      },
+      "SupplierSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "supplierCode": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Suppliercode"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "title": "Status",
+            "default": 1
+          },
+          "creditRating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B",
+                  "C",
+                  "D"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creditrating"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "supplierCode",
+          "name"
+        ],
+        "title": "SupplierSummary"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Warehouse": {
+        "properties": {
+          "warehouseCode": {
+            "type": "string",
+            "title": "Warehousecode"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "company": {
+            "type": "string",
+            "title": "Company"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warehouseCode",
+          "name",
+          "company"
+        ],
+        "title": "Warehouse"
+      }
+    }
+  }
+}

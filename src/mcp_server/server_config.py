@@ -11,6 +11,9 @@ load_dotenv(os.path.join(os.path.dirname(__file__), '..', '..', '.env'))
 # Java ERP 后端地址
 ERP_BASE_URL = os.getenv("ERP_BASE_URL", "http://localhost:8081")
 
+# 当前 MCP 工具查询的模拟接口地址。
+MOCK_ERP_BASE_URL = os.getenv("MOCK_ERP_BASE_URL", "http://127.0.0.1:9100")
+
 # MCP Server 监听配置
 MCP_HOST = os.getenv("MCP_HOST", "127.0.0.1")
 MCP_PORT = int(os.getenv("MCP_PORT", "9000"))

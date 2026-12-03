@@ -5,16 +5,17 @@ import { InterruptData } from "@/lib/types";
 
 interface Props {
   data: InterruptData;
+  disabled: boolean;
   onApprove: () => void;
   onReject: () => void;
 }
 
-export default function ApprovalCard({ data, onApprove, onReject }: Props) {
+export default function ApprovalCard({ data, disabled, onApprove, onReject }: Props) {
   const orderData = data.order_data || data.tool_args || {};
 
   return (
     <div className="mx-6 mb-3 animate-fade-in">
-      <div className="max-w-3xl mx-auto border border-blue-200 bg-blue-50 rounded-xl p-4">
+      <div aria-busy={disabled} className="max-w-3xl mx-auto border border-blue-200 bg-blue-50 rounded-xl p-4">
         <div className="flex items-center gap-2 mb-3">
           <ShieldCheck size={16} className="text-blue-600" />
           <span className="text-sm font-medium text-blue-800">
@@ -54,15 +55,19 @@ export default function ApprovalCard({ data, onApprove, onReject }: Props) {
         {/* 审批按钮 */}
         <div className="flex gap-3">
           <button
+            type="button"
+            disabled={disabled}
             onClick={onApprove}
-            className="flex items-center gap-1.5 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
           >
             <Check size={14} />
             批准全部操作
           </button>
           <button
+            type="button"
+            disabled={disabled}
             onClick={onReject}
-            className="flex items-center gap-1.5 px-4 py-2 bg-red-500 hover:bg-red-600 text-white text-sm font-medium rounded-lg transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 bg-red-500 hover:bg-red-600 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
           >
             <X size={14} />
             拒绝全部操作

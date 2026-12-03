@@ -1,13 +1,13 @@
 """
 产品/零部件管理 MCP 工具
-涵盖零件详情（part_query）、搜索（part_search）、按供应商查询（part_by_supplier）和分页（part_page）。
+涵盖零件详情、按供应商查询、分页查询和创建。
 """
 import json
 from fastmcp import FastMCP
-from ..http_base import erp_client
+from ..mock_erp import MockERPClient
 
 
-def register_parts_tools(mcp: FastMCP):
+def register_parts_tools(mcp: FastMCP, erp_client: MockERPClient, *, write_meta: dict):
     """注册零部件管理工具到 MCP Server"""
 
     @mcp.tool()
@@ -21,19 +21,6 @@ def register_parts_tools(mcp: FastMCP):
             零部件详细信息JSON，包含 partCode, name, model, specification, unit, purchasePrice, suggestedRetailPrice, stockWarningValue, supplierId, category, description
         """
         result = await erp_client.get(f"/api/parts/get/{id}")
-        return json.dumps(result, ensure_ascii=False, indent=2)
-
-    @mcp.tool()
-    async def part_search(name: str) -> str:
-        """根据名称关键字搜索零部件。
-
-        参数：
-            name: 零件名称关键字，例如"火花塞"、"刹车片"、"滤芯"
-
-        返回值：
-            匹配的零部件列表JSON
-        """
-        result = await erp_client.get("/api/parts/search", params={"name": name})
         return json.dumps(result, ensure_ascii=False, indent=2)
 
     @mcp.tool()
@@ -53,9 +40,10 @@ def register_parts_tools(mcp: FastMCP):
     async def part_page(
         current: int = 1,
         size: int = 10,
-        name: str = None,
-        category: str = None,
-        supplier_id: int = None,
+        name: str | None = None,
+        category: str | None = None,
+        supplier_id: int | None = None,
+        part_code: str | None = None,
     ) -> str:
         """分页查询零部件列表。
 
@@ -65,6 +53,7 @@ def register_parts_tools(mcp: FastMCP):
             name: 零件名称（可选，模糊匹配）
             category: 分类（可选），例如"发动机系统"、"制动系统"、"电气系统"
             supplier_id: 供应商ID（可选）
+            part_code: 物料编码（可选，精确匹配，例如 PART-301）
 
         返回值：
             分页零部件数据JSON，包含 records, total, current, size, pages
@@ -75,11 +64,12 @@ def register_parts_tools(mcp: FastMCP):
             "name": name,
             "category": category,
             "supplierId": supplier_id,
+            "partCode": part_code,
         }
         result = await erp_client.get("/api/parts/page", params=params)
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @mcp.tool()
+    @mcp.tool(meta=write_meta)
     async def part_create(
         part_code: str,
         name: str,

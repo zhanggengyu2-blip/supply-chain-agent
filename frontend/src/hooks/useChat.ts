@@ -2,52 +2,94 @@
 
 import { useState, useCallback, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { ChatMessage, ToolCallInfo, SSEEvent, InterruptData, TodoItem } from "@/lib/types";
-import { streamChat, resumeChat } from "@/lib/api";
-import { useSSE } from "./useSSE";
+import { ChatMessage, ToolCallInfo, SSEEvent, InterruptData, ResumeAction, TodoItem } from "@/lib/types";
+import { getChatState, getMessages, streamChat, resumeChat } from "@/lib/api";
+import { useSSE, type StreamRequest } from "./useSSE";
 import { todoStatus } from "@/lib/todo-status";
 
 const USER_ID = "user-001";
 const USERNAME = "采购管理员";
 
-export type HarnessPhase = "idle" | "thinking" | "planning" | "executing" | "reviewing" | "done";
+type ApprovalState =
+  | { status: "ready" | "checking" | "unavailable" }
+  | { status: "pending"; data: InterruptData | null };
 
-export function useChat() {
+interface ChatRun {
+  done: boolean;
+  failed: boolean;
+  interrupted: boolean;
+  receivedInterrupt: boolean;
+}
+
+async function readApproval(threadId: string, signal: AbortSignal, allowMissing = false): Promise<ApprovalState> {
+  try {
+    const state = await getChatState(threadId, signal);
+    if (!state) return { status: allowMissing ? "ready" : "unavailable" };
+    if (state.thread_id !== threadId || typeof state.interrupted !== "boolean") {
+      return { status: "unavailable" };
+    }
+    return state.interrupted ? { status: "pending", data: state.interrupt_data?.interrupt_id ? state.interrupt_data : null } : { status: "ready" };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+function historyMessages(history: Record<string, unknown>[]): ChatMessage[] {
+  return history.map((message, index) => ({
+    id: (message.id as string) || `msg-${index}`,
+    role: message.role === "user" ? "user" : "assistant",
+    content: (message.content as string) || "",
+    source: message.source as string | undefined,
+    toolCalls: message.toolCalls as ChatMessage["toolCalls"],
+    timestamp: (message.timestamp as number) || Date.now(),
+  }));
+}
+
+export function useChat(onHistoryUpdated?: () => void) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const [interrupted, setInterrupted] = useState(false);
-  const [interruptData, setInterruptData] = useState<InterruptData | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [approval, setApproval] = useState<ApprovalState>({ status: "ready" });
+  const [loadingThread, setLoadingThread] = useState(false);
   const [threadId, setThreadId] = useState<string>(uuidv4());
   const [error, setError] = useState<string | null>(null);
   const [todoItems, setTodoItems] = useState<TodoItem[]>([]);
   const [todoVisible, setTodoVisible] = useState(false);
-  const [phase, setPhase] = useState<HarnessPhase>("idle");
-  const [phaseLabel, setPhaseLabel] = useState("");
   const [pendingQueue, setPendingQueue] = useState<string[]>([]);
+
+  const activeThread = useRef(threadId);
+  const approvalRef = useRef(approval);
+  const historyRequest = useRef<AbortController | null>(null);
+  const activeRun = useRef<ChatRun | null>(null);
 
   const assistantMsgRef = useRef<string>("");
   const toolCallsRef = useRef<ToolCallInfo[]>([]);
-  const currentToolIdRef = useRef<string>("");
+  const assistantIdRef = useRef<string>("");
   const pendingQueueRef = useRef<string[]>([]);
+
+  const updateApproval = useCallback((next: ApprovalState) => {
+    approvalRef.current = next;
+    setApproval(next);
+  }, []);
 
   const resetAssistantState = useCallback(() => {
     assistantMsgRef.current = "";
     toolCallsRef.current = [];
-    currentToolIdRef.current = "";
+    assistantIdRef.current = uuidv4();
+    setReviewing(false);
   }, []);
 
   const updateAssistantMessage = useCallback(() => {
+    const updated: ChatMessage = {
+      id: assistantIdRef.current,
+      role: "assistant",
+      content: assistantMsgRef.current,
+      toolCalls: [...toolCallsRef.current],
+      timestamp: Date.now(),
+    };
     setMessages((prev) => {
-      const lastMsg = prev[prev.length - 1];
-      const updated: ChatMessage = {
-        id: lastMsg?.role === "assistant" ? lastMsg.id : uuidv4(),
-        role: "assistant",
-        content: assistantMsgRef.current,
-        toolCalls: [...toolCallsRef.current],
-        timestamp: Date.now(),
-      };
-      if (lastMsg?.role === "assistant") {
+      if (prev[prev.length - 1]?.id === updated.id) {
         return [...prev.slice(0, -1), updated];
       }
       return [...prev, updated];
@@ -58,15 +100,19 @@ export function useChat() {
     (event: SSEEvent) => {
       switch (event.type) {
         case "error":
+          if (activeRun.current) activeRun.current.failed = true;
           setError(event.message);
           setThinking(false);
+          setReviewing(false);
           break;
         case "token":
+          setReviewing(false);
           assistantMsgRef.current += event.content;
           updateAssistantMessage();
           break;
 
         case "tool_start": {
+          if (toolCallsRef.current.some((toolCall) => toolCall.id === event.id)) break;
           const tc: ToolCallInfo = {
             id: event.id,
             name: event.name,
@@ -74,15 +120,14 @@ export function useChat() {
             status: "running",
           };
           toolCallsRef.current = [...toolCallsRef.current, tc];
-          currentToolIdRef.current = event.id;
           updateAssistantMessage();
           break;
         }
 
         case "tool_args": {
           toolCallsRef.current = toolCallsRef.current.map((tc) =>
-            tc.id === currentToolIdRef.current
-              ? { ...tc, args: tc.args + event.args }
+            tc.id === event.id
+              ? { ...tc, args: event.replace ? event.args : tc.args + event.args }
               : tc
           );
           updateAssistantMessage();
@@ -91,8 +136,8 @@ export function useChat() {
 
         case "tool_result": {
           toolCallsRef.current = toolCallsRef.current.map((tc) =>
-            tc.name === event.name && tc.status === "running"
-              ? { ...tc, result: event.content, status: "done" as const }
+            tc.id === event.id
+              ? { ...tc, result: event.content, status: event.status ?? "done" }
               : tc
           );
           updateAssistantMessage();
@@ -101,31 +146,33 @@ export function useChat() {
 
         case "tool_end": {
           toolCallsRef.current = toolCallsRef.current.map((tc) =>
-            tc.id === event.id ? { ...tc, status: "done" as const } : tc
+            tc.id === event.id && tc.status === "running" ? { ...tc, status: "done" as const } : tc
           );
           updateAssistantMessage();
           break;
         }
 
         case "interrupt":
-          setInterrupted(true);
-          setInterruptData(event);
+          if (activeRun.current) activeRun.current.receivedInterrupt = Boolean(event.interrupt_id);
+          updateApproval({ status: "pending", data: event.interrupt_id ? event : null });
+          break;
+
+        case "history_updated":
+          onHistoryUpdated?.();
           break;
 
         case "thinking":
           if (event.status === "start") {
             setThinking(true);
-            setPhase("thinking");
-            setPhaseLabel("💭 深度思考中");
           } else {
             // 延迟结束 thinking，保证动画至少显示 800ms
-            setTimeout(() => setThinking(false), 800);
+            const run = activeRun.current;
+            setTimeout(() => { if (activeRun.current === run) setThinking(false); }, 800);
           }
           break;
 
         case "phase":
-          setPhase(event.phase as HarnessPhase);
-          setPhaseLabel(event.label);
+          if (event.phase === "reviewing") setReviewing(true);
           break;
 
         case "todo_update": {
@@ -166,162 +213,195 @@ export function useChat() {
         }
 
         case "done":
-          setStreaming(false);
-          if (event.failed) {
-            setPhase("idle");
-            setPhaseLabel("执行失败");
-            break;
-          }
-          setPhase("done");
-          setPhaseLabel("✅ 完成");
-          // 待办状态只来自检查点的 todo_update 事件。
-          // 流关闭不能证明尚未完成的任务已经完成。
-          if (event.interrupted) {
-            setInterrupted(true);
-          }
-          // 检查排队队列，有消息自动发出
-          const q = pendingQueueRef.current;
-          if (q.length > 0) {
-            const next = q.shift()!;
-            setPendingQueue([...q]);
-            // 延迟一帧发送，确保 streaming 状态已更新
-            setTimeout(() => doSend(next), 50);
+          if (activeRun.current) {
+            activeRun.current.done = true;
+            activeRun.current.failed ||= Boolean(event.failed);
+            activeRun.current.interrupted = event.interrupted;
           }
           break;
       }
     },
-    [updateAssistantMessage]
+    [onHistoryUpdated, updateApproval, updateAssistantMessage]
   );
 
-  const { start, abort } = useSSE({
-    onEvent: handleEvent,
-    onError: (err) => {
-      setError(err.message);
-      setThinking(false);
-      setInterrupted(!!interruptData);
-      setStreaming(false);
-    },
-    onComplete: () => {
-      setStreaming(false);
-    },
-  });
+  const { start, abort } = useSSE(handleEvent);
 
-  // 实际的发送逻辑（非排队）
-  const doSend = useCallback(
-    (content: string) => {
-      setError(null);
-      setInterrupted(false);
-      setInterruptData(null);
-      setThinking(false);
-      setTodoItems([]);
-      setTodoVisible(false);
-      setPhase("idle");
-      setPhaseLabel("");
-      resetAssistantState();
+  const checkApproval = useCallback(async (id: string, allowMissing = false) => {
+    const request = new AbortController();
+    historyRequest.current = request;
+    updateApproval({ status: "checking" });
+    const state = await readApproval(id, request.signal, allowMissing);
+    if (request.signal.aborted) return;
+    if (state.status === "pending") {
+      const history = await getMessages(id, request.signal).catch(() => []);
+      if (request.signal.aborted) return;
+      if (history.length) setMessages(historyMessages(history));
+      if (state.data) setError(null);
+    }
+    historyRequest.current = null;
+    updateApproval(state);
+  }, [updateApproval]);
 
-      const userMsg: ChatMessage = {
-        id: uuidv4(),
-        role: "user",
-        content: content.trim(),
-        timestamp: Date.now(),
-      };
-      setMessages((prev) => [...prev, userMsg]);
-      setStreaming(true);
+  const runStream = useCallback(async (request: StreamRequest, resuming = false) => {
+    const id = activeThread.current;
+    const run: ChatRun = { done: false, failed: false, interrupted: false, receivedInterrupt: false };
+    activeRun.current = run;
+    setError(null);
+    setStreaming(true);
 
-      start((onChunk, signal) =>
-        streamChat(
-          {
-            message: content.trim(),
-            thread_id: threadId,
-            user_id: USER_ID,
-            username: USERNAME,
-          },
-          onChunk,
-          signal
-        )
-      );
-    },
-    [threadId, start, resetAssistantState]
-  );
+    try {
+      if (!await start(request) || activeRun.current !== run) return false;
+      if (!run.done && !run.failed) setError("连接提前结束，请重试。");
+    } catch (error) {
+      if (activeRun.current !== run) return false;
+      run.failed = true;
+      setError(error instanceof Error && !(error instanceof TypeError) ? error.message : "连接失败，请重试。");
+    }
 
-  const sendMessage = useCallback(
-    (content: string) => {
-      if (!content.trim()) return;
+    const completed = run.done && !run.failed;
+    if (completed && !run.interrupted) {
+      updateApproval({ status: "ready" });
+    } else if (!completed || (run.interrupted && !run.receivedInterrupt)) {
+      await checkApproval(id, !resuming && !run.interrupted && !run.receivedInterrupt);
+    }
+    if (activeRun.current !== run) return false;
 
-      if (streaming) {
-        // 正在回答：加入排队队列，回答完后自动发送
-        const q = [...pendingQueueRef.current, content.trim()];
-        pendingQueueRef.current = q;
-        setPendingQueue(q);
-        return;
+    activeRun.current = null;
+    setStreaming(false);
+    setThinking(false);
+    setReviewing(false);
+    return completed && approvalRef.current.status === "ready";
+  }, [checkApproval, start, updateApproval]);
+
+  const takeQueuedMessage = useCallback(() => {
+    const next = pendingQueueRef.current.shift();
+    if (next) setPendingQueue([...pendingQueueRef.current]);
+    return next;
+  }, []);
+
+  const doSend = useCallback(async function sendNext(content: string) {
+    if (approvalRef.current.status !== "ready" || activeRun.current) return;
+    const id = activeThread.current;
+    resetAssistantState();
+    setThinking(false);
+    setTodoItems([]);
+    setTodoVisible(false);
+    setMessages((previous) => [...previous, { id: uuidv4(), role: "user", content, timestamp: Date.now() }]);
+
+    const proceed = await runStream((onChunk, signal) => streamChat(
+      { message: content, thread_id: id, user_id: USER_ID, username: USERNAME }, onChunk, signal,
+    ));
+    if (proceed && activeThread.current === id) {
+      const next = takeQueuedMessage();
+      if (next) void sendNext(next);
+    }
+  }, [resetAssistantState, runStream, takeQueuedMessage]);
+
+  const sendMessage = useCallback((content: string) => {
+    const text = content.trim();
+    if (!text || approvalRef.current.status !== "ready") return false;
+    if (activeRun.current || pendingQueueRef.current.length > 0) {
+      pendingQueueRef.current.push(text);
+      setPendingQueue([...pendingQueueRef.current]);
+      if (!activeRun.current) {
+        const next = takeQueuedMessage();
+        if (next) void doSend(next);
       }
+    } else {
+      void doSend(text);
+    }
+    return true;
+  }, [doSend, takeQueuedMessage]);
 
-      doSend(content.trim());
-    },
-    [streaming, doSend]
-  );
+  const resumeWith = useCallback(async (action: ResumeAction) => {
+    const pending = approvalRef.current;
+    if (activeRun.current || pending.status !== "pending" || !pending.data?.interrupt_id) return;
+    const id = activeThread.current;
+    const interruptId = pending.data.interrupt_id;
+    const previous = messages[messages.length - 1];
+    resetAssistantState();
+    if (previous?.role === "assistant" && !previous.content && previous.toolCalls?.length) {
+      assistantIdRef.current = previous.id;
+      toolCallsRef.current = previous.toolCalls;
+    }
+    const proceed = await runStream((onChunk, signal) => resumeChat({
+      thread_id: id,
+      resume_data: { ...action, interrupt_id: interruptId },
+    }, onChunk, signal), true);
+    if (proceed && activeThread.current === id) {
+      const next = takeQueuedMessage();
+      if (next) void doSend(next);
+    }
+  }, [doSend, messages, resetAssistantState, runStream, takeQueuedMessage]);
 
-  const resumeWith = useCallback(
-    (resumeData: Record<string, unknown>) => {
-      setInterrupted(false);
-      setStreaming(true);
-      resetAssistantState();
-
-      start((onChunk, signal) =>
-        resumeChat(
-          { thread_id: threadId, resume_data: resumeData },
-          onChunk,
-          signal
-        )
-      );
-    },
-    [threadId, start, resetAssistantState]
-  );
-
-  const newChat = useCallback(() => {
+  const resetThread = useCallback((id: string, nextApproval: ApprovalState) => {
     abort();
+    historyRequest.current?.abort();
+    historyRequest.current = null;
+    activeRun.current = null;
+    activeThread.current = id;
+    setThreadId(id);
     setMessages([]);
     setStreaming(false);
-    setInterrupted(false);
-    setInterruptData(null);
+    setThinking(false);
+    updateApproval(nextApproval);
     setError(null);
-    setThreadId(uuidv4());
-    setPendingQueue([]);
+    setTodoItems([]);
+    setTodoVisible(false);
     pendingQueueRef.current = [];
+    setPendingQueue([]);
     resetAssistantState();
-  }, [abort, resetAssistantState]);
+  }, [abort, resetAssistantState, updateApproval]);
 
-  const loadThread = useCallback(
-    (id: string, msgs: ChatMessage[]) => {
-      abort();
-      setThreadId(id);
-      setMessages(msgs);
-      setStreaming(false);
-      setInterrupted(false);
-      setInterruptData(null);
-      setError(null);
-      resetAssistantState();
-    },
-    [abort, resetAssistantState]
-  );
+  const newChat = useCallback((expectedThreadId?: string) => {
+    if (expectedThreadId !== undefined && expectedThreadId !== activeThread.current) return;
+    resetThread(uuidv4(), { status: "ready" });
+    setLoadingThread(false);
+  }, [resetThread]);
+
+  const loadThread = useCallback(async (id: string) => {
+    if (id === activeThread.current && (activeRun.current || historyRequest.current)) return;
+    resetThread(id, { status: "checking" });
+    setLoadingThread(true);
+
+    const request = new AbortController();
+    historyRequest.current = request;
+    const [history, state] = await Promise.allSettled([
+      getMessages(id, request.signal),
+      readApproval(id, request.signal),
+    ]);
+    if (request.signal.aborted) return;
+    historyRequest.current = null;
+    if (history.status === "fulfilled") {
+      setMessages(historyMessages(history.value));
+    } else {
+      setError("无法读取此会话的历史消息，请重新打开会话。");
+    }
+    updateApproval(state.status === "fulfilled" ? state.value : { status: "unavailable" });
+    setLoadingThread(false);
+  }, [resetThread, updateApproval]);
+
+  const retryApproval = useCallback(() => {
+    if (!activeRun.current && !historyRequest.current) void checkApproval(activeThread.current);
+  }, [checkApproval]);
 
   return {
     messages,
     streaming,
     thinking,
-    interrupted,
-    interruptData,
+    reviewing,
+    approvalStatus: approval.status,
+    interruptData: approval.status === "pending" ? approval.data : null,
+    loadingThread,
     threadId,
     error,
     todoItems,
     todoVisible,
     pendingQueue,
-    phase,
-    phaseLabel,
     sendMessage,
     resumeWith,
     newChat,
     loadThread,
-    abort,
+    retryApproval,
   };
 }

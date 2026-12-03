@@ -18,7 +18,7 @@ from langchain.agents.middleware import (
 
 from .config import (
     get_llm,
-    INTERRUPT_ON_TOOLS, skills_store_namespace,
+    SKILLS_DIR, skills_store_namespace,
     MAX_MODEL_CALLS, MAX_TOOL_CALLS,
     SANDBOX_HEALTH_CHECK_INTERVAL_SECONDS,
 )
@@ -30,7 +30,6 @@ from .memory.prompts import MAIN_SYSTEM_PROMPT, MEMORY_USAGE_PROMPT
 
 # 项目路径
 PROJECT_ROOT = Path(__file__).parent.parent.parent
-SKILLS_DIR = PROJECT_ROOT / "src" / "skills" / "erpnext"
 MEMORY_DIR = Path(__file__).parent / "memory"
 
 
@@ -244,15 +243,16 @@ def create_main_agent(
 
     # ===== 3. 加载工具 =====
     from .tools.mcp_client import load_mcp_tools_sync
-    from .tool_policy import select_tools, ReadOnlyToolPolicy
-    mcp_tools = select_tools(load_mcp_tools_sync())
+    from .tool_policy import MOCK_WRITE_TOOLS, ReadOnlyToolPolicy, select_tools
+    mcp_tools = select_tools(load_mcp_tools_sync(), allow_mock_writes=True)
+    mock_writes = MOCK_WRITE_TOOLS & {tool.name for tool in mcp_tools}
     custom_tools = []
 
     # 三层记忆：COLD 层按需检索 + 显式写入（WARM 层已在系统提示词里常驻注入）
     if DEFAULT_MEMORY_CONFIG.memory_tools_enabled:
         from .tools.memory_tools import read_memory, remember
         custom_tools.extend([read_memory, remember])
-    all_tools = select_tools(mcp_tools + custom_tools)
+    all_tools = mcp_tools + select_tools(custom_tools)
 
     # 提示词的按需披露与沙箱中的实际文件同步相互独立。
     from .progressive_skills import (
@@ -269,14 +269,9 @@ def create_main_agent(
     )
 
     # ===== 4. 加载子Agent配置 =====
-    from .subagents.loader import load_subagent_configs, resolve_subagent_tools, get_delegation_context_prompt
+    from .subagents.loader import build_subagent_specs, get_delegation_context_prompt, load_subagent_configs
     subagent_configs = load_subagent_configs()
-    subagents = resolve_subagent_tools(subagent_configs, all_tools)
-    # 覆盖 DeepAgents 自动创建的 general-purpose 通用子 Agent，
-    # 使其采用与具名采购专家相同的运行时策略。
-    subagents.append({"name": "general-purpose", "description": "通用只读辅助任务",
-                      "system_prompt": "仅使用阶段一允许的只读工具；不得执行真实 ERP 写入或命令。",
-                      "tools": select_tools(all_tools)})
+    subagents = build_subagent_specs(subagent_configs, all_tools)
     attach_to_subagents(subagents, skill_catalog, skill_read_tools)
     for spec in subagents:
         spec["tools"] = select_tools(spec["tools"])
@@ -333,7 +328,7 @@ def create_main_agent(
         user_skills_restore_middleware.restore_now()
 
     middlewares = [
-        ReadOnlyToolPolicy(),
+        ReadOnlyToolPolicy(mock_writes=mock_writes),
         TodoListMiddleware(),
         # --- 自定义中间件（执行顺序 1→7）---
         SandboxHealthMiddleware(
@@ -377,7 +372,12 @@ def create_main_agent(
         system_prompt += delegation_prompt
 
     system_prompt += "\n" + (Path(__file__).parent / "phase1_guide.md").read_text(encoding="utf-8")
-    system_prompt += "\n阶段一：仅可读取 ERPNext 数据；不可创建、修改、提交或取消单据。没有命令执行、下载或安装能力。Supplier/Item 为共享主数据；Warehouse/Bin 按公司和仓库白名单；采购订单表头按公司和 Frappe 权限。旧 Skill 中 Java ERP 的整数 ID、数字状态和写工具不适用。"
+    system_prompt += (
+        "\n通过 MCP 查询本地供应链模拟数据，数据以工具返回为准。"
+        "用户明确要求新增、修改、入库或出库时，由主 Agent 调用已加载的模拟写工具，经用户批准后执行。"
+        "只对查询任务使用子 Agent；如需记录 ID，先查询详情或列表获取。"
+        "根据工具实际结果说明是否成功。没有命令执行、下载或安装能力。"
+    )
 
     # ===== 6.5 仅注入动态目录占位符，正文/资源由只读工具按需返回 =====
     system_prompt += "\n" + SLOT
@@ -394,7 +394,9 @@ def create_main_agent(
         skills=None,
         memory=None,  # StateBackend 无法读取宿主机文件；记忆通过下方配置注入。
         backend=composite_backend,
-        interrupt_on=INTERRUPT_ON_TOOLS,
+        interrupt_on={
+            name: {"allowed_decisions": ["approve", "reject"]} for name in sorted(mock_writes)
+        },
         checkpointer=checkpointer,
         store=store,
         name="procurement-main-agent",

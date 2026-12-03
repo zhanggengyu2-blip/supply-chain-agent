@@ -2,7 +2,8 @@
 
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Bot, User } from "lucide-react";
+import { useId, useState } from "react";
+import { Bot, ChevronDown, ChevronRight, User } from "lucide-react";
 import { ChatMessage } from "@/lib/types";
 import ToolCallDisplay from "./ToolCallDisplay";
 import StreamingText from "./StreamingText";
@@ -10,15 +11,13 @@ import StreamingText from "./StreamingText";
 interface Props {
   message: ChatMessage;
   isStreaming?: boolean;
-  showToolCalls?: boolean;
 }
 
-export default function MessageBubble({
-  message,
-  isStreaming,
-  showToolCalls = true,
-}: Props) {
+export default function MessageBubble({ message, isStreaming }: Props) {
+  const [toolCallsExpanded, setToolCallsExpanded] = useState(false);
+  const toolCallsId = useId();
   const isUser = message.role === "user";
+  const toolCalls = message.toolCalls;
 
   return (
     <div
@@ -38,11 +37,27 @@ export default function MessageBubble({
         }`}
       >
         {/* 工具调用展示 */}
-        {!isUser && showToolCalls && message.toolCalls && message.toolCalls.length > 0 && (
+        {!isUser && toolCalls && toolCalls.length > 0 && (
           <div className="mb-2">
-            {message.toolCalls.map((tc) => (
-              <ToolCallDisplay key={tc.id} toolCall={tc} />
-            ))}
+            <button
+              type="button"
+              aria-expanded={toolCallsExpanded}
+              aria-controls={toolCallsId}
+              onClick={() => setToolCallsExpanded((expanded) => !expanded)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+            >
+              {toolCallsExpanded ? (
+                <ChevronDown size={14} aria-hidden="true" />
+              ) : (
+                <ChevronRight size={14} aria-hidden="true" />
+              )}
+              {toolCallsExpanded ? "收起调用路径" : "展开调用路径"}
+            </button>
+            <div id={toolCallsId} hidden={!toolCallsExpanded}>
+              {toolCalls.map((toolCall) => (
+                <ToolCallDisplay key={toolCall.id} toolCall={toolCall} />
+              ))}
+            </div>
           </div>
         )}
 

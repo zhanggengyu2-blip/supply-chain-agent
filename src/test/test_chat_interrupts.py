@@ -13,7 +13,7 @@ class ChatInterruptTests(unittest.IsolatedAsyncioTestCase):
     async def run_stream(self,key=None,value=None):
         async def stream(**kwargs):
             yield (), 'values', {key:[SimpleNamespace(value=value)]} if key else {}
-        session=SimpleNamespace(agent=SimpleNamespace(astream=stream),run_lock=asyncio.Lock())
+        session=SimpleNamespace(agent=SimpleNamespace(astream=stream, aget_state=AsyncMock(return_value=SimpleNamespace())),run_lock=asyncio.Lock())
         with ExitStack() as stack:
             stack.enter_context(patch.object(chat.agent_loader,'get_session',AsyncMock(return_value=session)))
             stack.enter_context(patch.object(chat.agent_loader,'get_display_messages',AsyncMock(return_value=[])))

@@ -2,14 +2,9 @@
 
 export default function Logo() {
   return (
-    <div className="flex items-center gap-3 px-4 py-5">
-      <div className="w-9 h-9 rounded-lg bg-[#2563EB] flex items-center justify-center">
-        <span className="text-white font-bold text-sm">采</span>
-      </div>
-      <div className="flex flex-col">
-        <span className="text-sm font-semibold text-gray-900">智能采购助手</span>
-        <span className="text-[11px] text-gray-400">ERP Agent</span>
-      </div>
+    <div className="flex min-h-[76px] flex-col justify-center px-4 py-5">
+      <span className="text-sm font-semibold text-gray-900">供应链协同 Agent</span>
+      <span className="text-[11px] text-gray-500">ERP Agent</span>
     </div>
   );
 }

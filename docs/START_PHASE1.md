@@ -1,5 +1,7 @@
 # 本地启动
 
+本文记录 ERPNext 阶段一的历史环境。当前 MCP Server 连接本地模拟接口，启动步骤见 [项目启动文件](项目启动文件.md)。
+
 工程路径：`/Users/zhanggengyu/Documents/供应链协同Agent`。
 
 本机已安装 `.venv`、前端依赖，并在 Git 忽略的 `.env` 配齐 DeepSeek、专用 ERPNext 只读账户和 Langfuse。Agent 使用独立 MongoDB，无需更改 ERPNext 原目录。

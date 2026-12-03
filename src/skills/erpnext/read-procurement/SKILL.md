@@ -1,13 +1,18 @@
 ---
 name: erpnext-read-procurement
-description: ERPNext 阶段一采购只读查询，解释字段、分页和权限范围。
+description: 本地供应链模拟数据的采购只读查询，解释字段、分页和数据范围。
 ---
-使用 erpnext_suppliers / erpnext_items / erpnext_warehouses / erpnext_bins / erpnext_purchase_orders。
-工具输入均为 query 对象，支持 name 精确筛选、limit（1～100）、offset（从 0 开始）。
-Bin 还支持 item_code 和 warehouse；采购订单支持 supplier、status（原始字符串）、docstatus（0 草稿、1 已提交、2 已取消）。
-使用 has_more 判断是否需要继续分页，不将单页结果当全量数据。
-Supplier/Item 是共享主数据，遵循固定 API 用户权限。Warehouse/Bin 受公司和仓库白名单限制。
-采购订单当前只返回表头，按公司和 Frappe 权限过滤，不按仓库筛选；不要声称已校验订单行的仓库。
-actual_qty 是实物库存，projected_qty 是含计划因素的预计数量，不等于可用库存。
-查询无数据、认证失败、权限失败应分别说明；没有权限时不得换用数据库或管理员凭据。
-阶段一禁止业务写入。旧 Java ERP 的 partId、orderNumber、数字业务状态及写工具均不适用。
+
+## 查询工具
+
+- `supplier_page` 分页查供应商，按名称传 `name`，按供应商编码传 `supplier_code`。需要详情时，用列表返回的数字 `id` 调用 `supplier_get`。
+- `part_page` 分页查单品，按名称传 `name`，按单品编码传 `part_code`。需要详情时，用单品的数字 `id` 调用 `part_query`。
+- `warehouse_list` 查询仓库，返回 `data` 数组。按仓库编码传 `warehouse_code`，只知道仓名时先读取仓库列表，匹配 `name` 后取 `warehouseCode`。
+- `inventory_page` 分页查库存，按单品和仓库编码分别传 `part_code`、`warehouse_code`，也可按物料名称或库位传 `part_name`、`warehouse_location`。使用 `currentQuantity` 表示实物库存，用 `projectedQuantity` 表示含计划因素的预计数量。库存预警用 `inventory_warning`。
+- `order_page` 分页查采购订单表头，可按订单号、供应商、状态和日期查询。按供应商查询时，先用 `supplier_page` 确定供应商的数字 `id`，再传给 `supplier_id`。订单状态 `0` 待审核、`1` 已审核、`2` 已发货、`3` 已收货、`4` 已完成。采购明细用 `order_get` 或 `order_search_details`。
+
+## 说明结果
+
+- 分页工具使用 `current`（从 1 开始）和 `size`（1～100），从 `data.records` 读取本页结果。按 `data.current`、`data.pages` 和 `data.total` 判断查询覆盖范围。
+- 说明数据来源为本地供应链模拟数据，注明查询条件和返回范围。用 `code` 和 `message` 区分业务失败与成功但无记录。
+- 详情和写入需要数字 ID 时，先用列表取得对应的 `id`。模拟写入由主 Agent 发起，用户批准后执行。创建采购订单时，`order_data` 是包含 `orderNumber` 和 `orderDetail` 数组的 JSON 字符串。

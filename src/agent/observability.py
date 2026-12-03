@@ -10,6 +10,12 @@ import time
 from contextvars import ContextVar
 from langchain_core.callbacks import BaseCallbackHandler
 
+from .tool_policy import ERP_READ_TOOLS, MOCK_WRITE_TOOLS
+
+_TRACE_TOOL_NAMES = ERP_READ_TOOLS | MOCK_WRITE_TOOLS | {
+    "write_todos", "task", "read_memory", "remember", "list_skills",
+    "read_skill", "read_skill_resource", "request_order_info",
+}
 _current = ContextVar('erp_trace', default=None)
 _client = None
 _client_lock = threading.Lock()
@@ -134,10 +140,10 @@ class MetadataCallback(BaseCallbackHandler):
     def on_llm_error(self, error, *, run_id, **kw): self.end(run_id,True)
     def on_tool_start(self, serialized, input_str, *, run_id, parent_run_id=None, **kw):
         # 导出的名称由项目代码定义，不导出任意插件名称。
-        name=(serialized or {}).get('name','')
-        allowed={'erpnext_suppliers','erpnext_items','erpnext_warehouses','erpnext_bins','erpnext_purchase_orders','write_todos','task','read_memory','remember','list_skills','read_skill','read_skill_resource','request_order_info'}
-        if name not in allowed and not (name.startswith(('part_','supplier_','inventory_','order_')) and name.replace('_','').isascii() and name.replace('_','').isalnum()): name='other'
-        self.begin(run_id,parent_run_id,'tool.'+name)
+        name = (serialized or {}).get("name", "")
+        if name not in _TRACE_TOOL_NAMES:
+            name = "other"
+        self.begin(run_id, parent_run_id, "tool." + name)
     def on_tool_end(self, output, *, run_id, **kw):
         import json
         failed=getattr(output,'status',None)=='error'

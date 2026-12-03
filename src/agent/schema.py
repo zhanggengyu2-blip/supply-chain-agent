@@ -47,6 +47,7 @@ class ResumePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decisions: list[ApprovalDecision] | None = Field(default=None, min_length=1)
     supplement: str | None = Field(default=None, min_length=1)
+    interrupt_id: str | None = Field(default=None, min_length=1, max_length=160)
 
     @model_validator(mode="after")
     def one_kind(self):

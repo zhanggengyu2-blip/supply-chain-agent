@@ -13,13 +13,17 @@ export interface SSEToolStartEvent {
 
 export interface SSEToolArgsEvent {
   type: "tool_args";
+  id: string;
   args: string;
+  replace?: boolean;
 }
 
 export interface SSEToolResultEvent {
   type: "tool_result";
+  id: string;
   name: string;
   content: string;
+  status?: "done" | "error";
 }
 
 export interface SSEToolEndEvent {
@@ -70,6 +74,7 @@ export type SSEEvent =
   | SSEToolResultEvent
   | SSEToolEndEvent
   | SSEInterruptEvent
+  | { type: "history_updated"; thread_id: string }
   | SSEDoneEvent
   | SSEThinkingEvent
   | SSETodoUpdateEvent
@@ -78,6 +83,7 @@ export type SSEEvent =
 // ===== 中断数据 =====
 export interface InterruptData {
   interrupt_type: string;
+  interrupt_id?: string;
   // order_info_supplement：订单信息补充
   extracted_data?: Record<string, unknown>;
   missing_fields?: string[];
@@ -86,6 +92,12 @@ export interface InterruptData {
   order_data?: Record<string, unknown> | Record<string, unknown>[];
   tool_name?: string;
   tool_args?: Record<string, unknown> | Record<string, unknown>[];
+}
+
+export interface ChatState {
+  thread_id: string;
+  interrupted: boolean;
+  interrupt_data?: InterruptData | null;
 }
 
 // ===== 消息类型 =====
@@ -124,6 +136,43 @@ export interface Conversation {
   title: string;
   created_at: string;
   updated_at: string;
+  pinned?: boolean;
+}
+
+export type ConversationUpdate = Partial<Pick<Conversation, "title" | "pinned">>;
+
+// ===== 能力目录 =====
+export type CapabilityView = "skills" | "tools" | "subagents";
+export type WorkspaceView = "chat" | CapabilityView;
+
+export interface CatalogSkill {
+  id: string;
+  name: string;
+  description: string;
+  source: "builtin";
+  content: string;
+  tool_names: string[];
+}
+
+export interface CatalogTool {
+  name: string;
+  description: string;
+  access: "read" | "mock_write";
+  input_schema: Record<string, unknown>;
+}
+
+export interface CatalogSubagent {
+  name: string;
+  description: string;
+  source: "config" | "framework";
+  tool_names: string[];
+}
+
+export interface CapabilityCatalog {
+  skills: CatalogSkill[];
+  tools: CatalogTool[];
+  subagents: CatalogSubagent[];
+  tools_available: boolean;
 }
 
 // ===== 请求/响应 =====
@@ -134,9 +183,11 @@ export interface ChatRequest {
   username: string;
 }
 
+export type ResumeAction = { supplement: string } | { decisions: { type: "approve" | "reject" }[] };
+
 export interface ResumeRequest {
   thread_id: string;
-  resume_data: Record<string, unknown>;
+  resume_data: ResumeAction & { interrupt_id?: string };
 }
 
 // ===== 功能卡片 =====

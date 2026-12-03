@@ -6,16 +6,16 @@ import { InterruptData } from "@/lib/types";
 
 interface Props {
   data: InterruptData;
+  disabled: boolean;
   onSubmit: (supplement: string) => void;
 }
 
-export default function SupplementForm({ data, onSubmit }: Props) {
+export default function SupplementForm({ data, disabled, onSubmit }: Props) {
   const [text, setText] = useState("");
 
   const handleSubmit = () => {
-    if (!text.trim()) return;
+    if (!text.trim() || disabled) return;
     onSubmit(text.trim());
-    setText("");
   };
 
   return (
@@ -62,13 +62,15 @@ export default function SupplementForm({ data, onSubmit }: Props) {
             type="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+            onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && handleSubmit()}
             placeholder="输入补充信息，如：零部件ID为P001，数量100，单价25.5"
             className="flex-1 px-3 py-2 text-sm border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400/30 bg-white"
           />
           <button
             onClick={handleSubmit}
-            disabled={!text.trim()}
+            type="button"
+            aria-label="提交补充信息"
+            disabled={disabled || !text.trim()}
             className="px-3 py-2 bg-amber-600 hover:bg-amber-700 disabled:bg-gray-300 text-white text-sm rounded-lg transition-colors"
           >
             <Send size={14} />

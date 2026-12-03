@@ -5,10 +5,10 @@
 """
 import json
 from fastmcp import FastMCP
-from ..http_base import erp_client
+from ..mock_erp import MockERPClient
 
 
-def register_inventory_tools(mcp: FastMCP):
+def register_inventory_tools(mcp: FastMCP, erp_client: MockERPClient, *, write_meta: dict):
     """注册库存管理工具到 MCP Server"""
 
     @mcp.tool()
@@ -25,8 +25,10 @@ def register_inventory_tools(mcp: FastMCP):
     async def inventory_page(
         current: int = 1,
         size: int = 10,
-        part_name: str = None,
-        warehouse_location: str = None,
+        part_name: str | None = None,
+        warehouse_location: str | None = None,
+        part_code: str | None = None,
+        warehouse_code: str | None = None,
     ) -> str:
         """分页查询库存列表。
 
@@ -34,16 +36,21 @@ def register_inventory_tools(mcp: FastMCP):
             current: 当前页码，默认1
             size: 每页大小，默认10
             part_name: 零件名称（可选，模糊匹配）
-            warehouse_location: 仓库位置（可选）
+            warehouse_location: 库位编码（可选，例如 SH-A01）
+            part_code: 物料编码（可选，精确匹配）
+            warehouse_code: 仓库编码（可选，可先用 warehouse_list 查询）
 
         返回值：
-            分页库存数据JSON，包含 currentQuantity, safetyStock, warehouseLocation, partDetail
+            分页库存数据JSON，包含 currentQuantity、reservedQuantity、orderedQuantity、
+            projectedQuantity、safetyStock、warehouseCode、warehouseLocation 和 partDetail
         """
         params = {
             "current": current,
             "size": size,
             "partName": part_name,
             "warehouseLocation": warehouse_location,
+            "partCode": part_code,
+            "warehouseCode": warehouse_code,
         }
         result = await erp_client.get("/api/inventory/page", params=params)
         return json.dumps(result, ensure_ascii=False, indent=2)
@@ -58,7 +65,7 @@ def register_inventory_tools(mcp: FastMCP):
         result = await erp_client.get("/api/inventory/check")
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @mcp.tool()
+    @mcp.tool(meta=write_meta)
     async def inventory_inbound(
         part_id: int,
         quantity: int,
@@ -82,7 +89,7 @@ def register_inventory_tools(mcp: FastMCP):
         result = await erp_client.post("/api/inventory/inbound", params=params)
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @mcp.tool()
+    @mcp.tool(meta=write_meta)
     async def inventory_outbound(part_id: int, quantity: int) -> str:
         """执行出库操作。
 

@@ -40,7 +40,7 @@ export default function WelcomeScreen({ onPromptClick }: Props) {
       <div className="max-w-2xl w-full text-center">
         {/* 标题 */}
         <h1 className="text-2xl font-bold text-gray-900 mb-2">
-          ERPNext 供应链协同助手
+          供应链协同智能体
         </h1>
         <p className="text-sm text-gray-500 mb-8">
           阶段一 · 只读查询供应商、物料、仓库、库存与采购订单

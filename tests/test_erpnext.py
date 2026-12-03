@@ -1,12 +1,12 @@
 import json
 import httpx
 import pytest
-from fastmcp import Client
+from fastmcp import Client, FastMCP
 from unittest.mock import patch
 from src.mcp_server.erpnext.models import ERPNextSettings, Query, BinQuery, PurchaseOrderQuery
 from src.mcp_server.erpnext.client import ERPNextClient, ERPNextError
 from src.mcp_server.erpnext.adapter import ERPNextAdapter
-from src.mcp_server.server_main import mcp
+from src.mcp_server.tools.erpnext_tools import register_erpnext_tools
 
 pytestmark = pytest.mark.mock_erp
 
@@ -101,6 +101,8 @@ async def test_fail_closed_configuration(settings, change, code):
 
 async def test_mcp_registry_and_roundtrip(settings):
     original = ERPNextClient
+    mcp = FastMCP("ERPNext test registry")
+    register_erpnext_tools(mcp)
     with patch("src.mcp_server.tools.erpnext_tools.ERPNextSettings.from_env", return_value=settings), patch("src.mcp_server.tools.erpnext_tools.ERPNextClient", side_effect=lambda s: original(s,transport=httpx.MockTransport(responder))):
         async with Client(mcp) as client:
             tools = await client.list_tools()

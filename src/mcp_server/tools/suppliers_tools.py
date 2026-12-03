@@ -1,35 +1,23 @@
 """
 供应商管理 MCP 工具
-涵盖供应商搜索（supplier_query）、分页（supplier_page）和详情（supplier_get）。
+涵盖供应商分页查询、详情、创建和状态维护。
 """
 import json
 from fastmcp import FastMCP
-from ..http_base import erp_client
+from ..mock_erp import MockERPClient
 
 
-def register_supplier_tools(mcp: FastMCP):
+def register_supplier_tools(mcp: FastMCP, erp_client: MockERPClient, *, write_meta: dict):
     """注册供应商管理工具到 MCP Server"""
-
-    @mcp.tool()
-    async def supplier_query(name: str) -> str:
-        """根据名称关键字搜索供应商。
-
-        参数：
-            name: 供应商名称关键字，例如"博世"、"电装"
-
-        返回值：
-            匹配的供应商列表JSON
-        """
-        result = await erp_client.get("/api/suppliers/search", params={"name": name})
-        return json.dumps(result, ensure_ascii=False, indent=2)
 
     @mcp.tool()
     async def supplier_page(
         current: int = 1,
         size: int = 10,
-        name: str = None,
-        status: int = None,
-        credit_rating: str = None,
+        name: str | None = None,
+        status: int | None = None,
+        credit_rating: str | None = None,
+        supplier_code: str | None = None,
     ) -> str:
         """分页查询供应商列表。
 
@@ -39,6 +27,7 @@ def register_supplier_tools(mcp: FastMCP):
             name: 供应商名称（可选，模糊匹配）
             status: 合作状态（可选）：1=合作中, 0=已停止
             credit_rating: 信用评级（可选）：A/B/C/D
+            supplier_code: 供应商编码（可选，精确匹配，例如 SUP-201）
 
         返回值：
             分页供应商数据JSON，包含 records, total, current, size, pages
@@ -49,6 +38,7 @@ def register_supplier_tools(mcp: FastMCP):
             "name": name,
             "status": status,
             "creditRating": credit_rating,
+            "supplierCode": supplier_code,
         }
         result = await erp_client.get("/api/suppliers/page", params=params)
         return json.dumps(result, ensure_ascii=False, indent=2)
@@ -66,7 +56,7 @@ def register_supplier_tools(mcp: FastMCP):
         result = await erp_client.get(f"/api/suppliers/get/{id}")
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @mcp.tool()
+    @mcp.tool(meta=write_meta)
     async def supplier_create(
         supplier_code: str,
         name: str,
@@ -107,7 +97,7 @@ def register_supplier_tools(mcp: FastMCP):
         result = await erp_client.post("/api/suppliers/create", json_data=data)
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @mcp.tool()
+    @mcp.tool(meta=write_meta)
     async def supplier_update_status(id: int, status: int) -> str:
         """更新供应商合作状态。
 

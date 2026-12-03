@@ -6,13 +6,13 @@
 import json
 from typing import Optional
 from fastmcp import FastMCP
-from ..http_base import erp_client
+from ..mock_erp import MockERPClient
 
 
-def register_order_tools(mcp: FastMCP):
+def register_order_tools(mcp: FastMCP, erp_client: MockERPClient, *, write_meta: dict):
     """注册采购订单管理工具到 MCP Server"""
 
-    @mcp.tool()
+    @mcp.tool(meta=write_meta)
     async def order_create(order_data: str) -> str:
         """创建采购订单。
 
@@ -43,7 +43,7 @@ def register_order_tools(mcp: FastMCP):
         result = await erp_client.post("/api/orders/create", json_data=data)
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @mcp.tool()
+    @mcp.tool(meta=write_meta)
     async def order_update(id: int, order_data: str) -> str:
         """更新采购订单。
 
@@ -65,10 +65,11 @@ def register_order_tools(mcp: FastMCP):
     async def order_page(
         current: int = 1,
         size: int = 10,
-        order_number: str = None,
-        status: int = None,
-        start_date: str = None,
-        end_date: str = None,
+        order_number: str | None = None,
+        status: int | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        supplier_id: int | None = None,
     ) -> str:
         """分页查询采购订单列表。
 
@@ -79,6 +80,7 @@ def register_order_tools(mcp: FastMCP):
             status: 订单状态（可选）：0=待审核,1=已审核,2=已发货,3=已收货,4=已完成
             start_date: 开始日期（可选），格式 yyyy-MM-dd
             end_date: 结束日期（可选），格式 yyyy-MM-dd
+            supplier_id: 供应商数字 ID（可选，可用 supplier_page 按编码或名称查得）
 
         返回值：
             分页订单数据JSON
@@ -90,6 +92,7 @@ def register_order_tools(mcp: FastMCP):
             "status": status,
             "startDate": start_date,
             "endDate": end_date,
+            "supplierId": supplier_id,
         }
         result = await erp_client.get("/api/orders/page", params=params)
         return json.dumps(result, ensure_ascii=False, indent=2)
@@ -152,7 +155,7 @@ def register_order_tools(mcp: FastMCP):
         result = await erp_client.get("/api/orders/statistics", params=params)
         return json.dumps(result, ensure_ascii=False, indent=2)
 
-    @mcp.tool()
+    @mcp.tool(meta=write_meta)
     async def order_update_status(id: int, status: int) -> str:
         """更新订单状态。
 

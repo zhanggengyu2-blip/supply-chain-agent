@@ -5,7 +5,7 @@ from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import AsyncMock,patch
 import pytest
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from src.api_view.api import chat
 from src.agent.backends.sandbox_manager import sandbox_manager
 
@@ -16,7 +16,7 @@ async def test_sse_and_saved_message_preserve_whitespace_chunks():
     async def stream(**kwargs):
         for piece in pieces:
             yield (), 'messages', (AIMessageChunk(content=piece),{})
-    session=SimpleNamespace(agent=SimpleNamespace(astream=stream),run_lock=asyncio.Lock())
+    session=SimpleNamespace(agent=SimpleNamespace(astream=stream, aget_state=AsyncMock(return_value=SimpleNamespace())),run_lock=asyncio.Lock())
     save=AsyncMock()
     with ExitStack() as stack:
         stack.enter_context(patch.object(chat.agent_loader,'get_session',AsyncMock(return_value=session)))
@@ -30,35 +30,61 @@ async def test_sse_and_saved_message_preserve_whitespace_chunks():
     assert ''.join(v['content'] for k,v in events if k=='token')==''.join(pieces)
     assert save.await_args.args[1][-1]['content']==''.join(pieces)
 
-async def test_subagent_boundaries_and_internal_grader_are_separate():
+async def test_only_reviewed_main_answer_becomes_visible():
+    final_text = '| 状态 | 结果 |\n| --- | --- |\n| 查询 | 完成 |'
+
     async def stream(**kwargs):
-        for namespace,chunk in [
-            ((),AIMessageChunk(content='开始')),
-            (('tools:child',),AIMessageChunk(content='子Agent结果')),
-            (('SafeRubricMiddleware.after_agent:grader',),AIMessageChunk(content='INTERNAL',tool_call_chunks=[{'name':'GraderResponse','args':'{}','id':'grader','index':0}])),
-            ((),AIMessageChunk(content='| 状态 | 结果 |\n| --- | --- |\n| 查询 | 阻塞 |')),
-        ]:
-            yield namespace,'messages',(chunk,{})
-    session=SimpleNamespace(agent=SimpleNamespace(astream=stream),run_lock=asyncio.Lock())
+        user = HumanMessage(**{key: kwargs['input']['messages'][0][key] for key in ('id', 'content')})
+        task = AIMessage(id='task-step', content='', tool_calls=[{
+            'id': 'task-id', 'name': 'task', 'args': {'description': '查询库存'},
+        }])
+        report = ToolMessage(content='采购子 Agent 查询报告', name='task', tool_call_id='task-id')
+        draft = AIMessage(id='draft', content='正在组织草稿')
+        revision = HumanMessage(content='内部修改意见', name='rubric_grader',
+                                additional_kwargs={'lc_source': 'rubric_grader'})
+        final = AIMessage(id='final', content=[
+            {'type': 'reasoning', 'reasoning': '不向用户展示的模型思考'},
+            {'type': 'text', 'text': final_text},
+        ])
+        yield (), 'messages', (task, {})
+        yield ('tools:child',), 'messages', (AIMessageChunk(content='子 Agent 中间回复'), {})
+        yield (), 'messages', (report, {})
+        yield (), 'messages', (draft, {})
+        yield (), 'values', {'messages': [user, task, report, draft]}
+        yield (), 'custom', {'type': 'rubric_evaluation_start'}
+        yield ('SafeRubricMiddleware.after_agent:grader',), 'messages', (AIMessageChunk(
+            content='INTERNAL', tool_call_chunks=[{'name': 'GraderResponse', 'args': '{}', 'id': 'grader', 'index': 0}],
+        ), {})
+        yield (), 'messages', (revision, {})
+        yield (), 'messages', (final, {})
+        yield (), 'values', {'messages': [user, task, report, draft, revision, final]}
+
+    session = SimpleNamespace(agent=SimpleNamespace(astream=stream, aget_state=AsyncMock(return_value=SimpleNamespace())), run_lock=asyncio.Lock())
+    save = AsyncMock()
     with ExitStack() as stack:
-        stack.enter_context(patch.object(chat.agent_loader,'get_session',AsyncMock(return_value=session)))
-        stack.enter_context(patch.object(chat.agent_loader,'get_display_messages',AsyncMock(return_value=[])))
-        for name in ('save_display_messages','save_harness_trace','save_conversation'):
-            stack.enter_context(patch.object(chat.agent_loader,name,AsyncMock()))
-        stack.enter_context(patch.object(sandbox_manager,'acquire_lease',return_value=False))
-        chunks=[s async for s in chat.stream_chat_response('边界测试','boundary-test')]
-    events=[(s.splitlines()[0][7:],json.loads(s.splitlines()[1][6:])) for s in chunks]
-    content=''.join(v['content'] for k,v in events if k=='token')
-    assert content.startswith('开始\n\n子Agent结果\n\n| 状态')
-    assert 'INTERNAL' not in content
-    assert not any(k=='tool_start' and v.get('name')=='GraderResponse' for k,v in events)
+        stack.enter_context(patch.object(chat.agent_loader, 'get_session', AsyncMock(return_value=session)))
+        stack.enter_context(patch.object(chat.agent_loader, 'get_display_messages', AsyncMock(return_value=[])))
+        stack.enter_context(patch.object(chat.agent_loader, 'save_display_messages', save))
+        stack.enter_context(patch.object(chat.agent_loader, 'save_harness_trace', AsyncMock()))
+        stack.enter_context(patch.object(sandbox_manager, 'acquire_lease', return_value=False))
+        chunks = [part async for part in chat.stream_chat_response('边界测试', 'boundary-test')]
+    events = [(part.splitlines()[0][7:], json.loads(part.splitlines()[1][6:])) for part in chunks]
+    assert [data['content'] for kind, data in events if kind == 'token'] == [final_text]
+    assert any(kind == 'phase' and data['phase'] == 'reviewing' for kind, data in events)
+    assert [data['name'] for kind, data in events if kind == 'tool_start'] == ['task']
+    assert next(data['content'] for kind, data in events if kind == 'tool_result') == '采购子 Agent 查询报告'
+    for private_text in ('正在组织草稿', '内部修改意见', '子 Agent 中间回复', 'INTERNAL', '不向用户展示的模型思考'):
+        assert private_text not in ''.join(chunks)
+    stored = save.await_args.args[1][-1]
+    assert stored['content'] == final_text
+    assert stored['toolCalls'][0]['result'] == '采购子 Agent 查询报告'
 
 
-async def test_interrupted_execution_is_failed_and_partial_results_are_saved():
+async def test_failed_execution_saves_failure_without_publishing_model_draft():
     async def stream(**kwargs):
         yield (), 'messages', (AIMessageChunk(content='已读取的真实样本'), {})
         raise TimeoutError('PRIVATE_PROVIDER_MESSAGE_DO_NOT_EXPORT')
-    session = SimpleNamespace(agent=SimpleNamespace(astream=stream), run_lock=asyncio.Lock())
+    session = SimpleNamespace(agent=SimpleNamespace(astream=stream, aget_state=AsyncMock(return_value=SimpleNamespace())), run_lock=asyncio.Lock())
     save = AsyncMock()
     with ExitStack() as stack:
         stack.enter_context(patch.object(chat.agent_loader, 'get_session', AsyncMock(return_value=session)))
@@ -74,6 +100,7 @@ async def test_interrupted_execution_is_failed_and_partial_results_are_saved():
     assert 'PRIVATE_PROVIDER_MESSAGE' not in ''.join(chunks)
     partial = save.await_args.args[1][-1]
     assert partial['execution_status'] == 'failed'
-    assert partial['content'].startswith('已读取的真实样本')
+    assert '已读取的真实样本' not in ''.join(chunks)
+    assert '已读取的真实样本' not in partial['content']
     assert '任务尚未完成' in partial['content']
     assert not session.run_lock.locked()

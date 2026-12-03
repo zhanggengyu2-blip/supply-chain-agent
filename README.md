@@ -1,6 +1,33 @@
-# 供应链协同 Agent｜ERPNext 采购只读助手
+# 供应链协同 Agent｜采购助手
 
-> 当前阶段：ERPNext 阶段一，只读查询与采购调查。README 按当前本地源码整理于 2026-11-08；历史实测结果另列日期与范围，本次文档更新没有重新运行验收。
+**当前启动链路**为前端 → FastAPI → Agent → MCP Server（9000）→ 本地模拟接口（9100）。单个 MCP Server 注册 **22 个业务工具**，包括 **14 个查询、8 个模拟写入**。主 Agent 发起的模拟写入经用户审批后执行，子 Agent 只使用查询工具。模拟接口重启后恢复初始数据。
+
+## 本地运行
+
+- 各服务的启动命令见 [项目启动文件](docs/项目启动文件.md)。
+- 工作台自测和工具清单核对见 [本地启动速查](docs/LOCAL_QUICK_START.md)。
+- 工具参数、对应 HTTP 接口和 Apifox 导入文件见 [22 个 MCP 工具接口](docs/MCP-22-API.md) 和 [模拟接口 OpenAPI](docs/mock-erp.openapi.json)。
+
+FastAPI 按 `MCP_SERVER_URL` 连接工具服务，默认地址为 `http://127.0.0.1:9000`。工具服务按 `MOCK_ERP_BASE_URL` 请求模拟接口，默认地址为 `http://127.0.0.1:9100`。模型和 Agent 存储配置见 [.env.example](.env.example)。
+
+## 查询入口
+
+| 业务范围 | 常用工具 | 筛选方式 |
+| --- | --- | --- |
+| 供应商 | `supplier_page` | 名称模糊匹配，供应商编码精确匹配 |
+| 零部件 | `part_page` | 名称模糊匹配，零部件编码精确匹配 |
+| 仓库 | `warehouse_list` | 列出仓库，也可按仓库编码精确匹配 |
+| 库存 | `inventory_page` | 可按零部件编码和仓库编码查询分仓库存 |
+| 采购订单 | `order_page` | 可按供应商 ID、订单号、状态及单据日期筛选 |
+
+工具从 [MCP 服务入口](src/mcp_server/server_main.py) 注册，Agent 加载后按 [工具权限策略](src/agent/tool_policy.py) 分配给主 Agent 和子 Agent。对照源码检查本地模拟链路，可运行 `.venv/bin/python -m pytest tests/test_mock_erp.py tests/test_mock_erp_mcp.py -q`。
+
+## ERPNext 阶段一历史说明
+
+<details>
+<summary>查看 2026-11-08 历史架构与验收记录</summary>
+
+下文记录此前 ERPNext 只读阶段的架构和验收范围，整理基线为 2026-11-08。
 
 本项目通过自然语言查询 ERPNext 中的供应商、物料、仓库、库存和采购订单表头，并由 Agent 整理证据、生成表格和文字分析。目标场景是智能照明及小家电企业的采购协同；现有真实验收使用服饰演示公司数据，尚不代表目标企业正式业务验收。
 
@@ -315,3 +342,5 @@ RUN_AGENT_MONGO_TEST=1 .venv/bin/python -m pytest tests/test_mongo_persistence.p
 - [Skills 渐进披露](docs/PROGRESSIVE_SKILLS.md)、[Langfuse 说明](docs/LANGFUSE.md)：机制说明；涉及安装/沙箱等历史能力时，以本文当前入口为准。
 - [历史 Java ERP 能力测试](docs/AGENT_LIVE_TESTS_20261023.md)、[历史模型评测](docs/LANGFUSE_LIVE_EVALUATION_20261023.md)、[审查路由实验](evals/review_routing/FINDINGS.md)：不作为本阶段 ERPNext 能力或成功率的替代证据。
 - [原始来源与保留声明](THIRD_PARTY_NOTICES.md)：上游来源、迁移基线与保留说明。
+
+</details>

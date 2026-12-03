@@ -1,0 +1,108 @@
+{
+  "suppliers": [
+    {
+      "id": 201,
+      "supplierCode": "SUP-201",
+      "name": "华东精密零部件有限公司",
+      "contactPerson": "王某",
+      "email": "purchasing@example.test",
+      "address": "上海市",
+      "status": 1,
+      "creditRating": "A"
+    },
+    {
+      "id": 202,
+      "supplierCode": "SUP-202",
+      "name": "华南机电配件有限公司",
+      "address": "广州市",
+      "status": 0,
+      "creditRating": "B"
+    }
+  ],
+  "parts": [
+    {
+      "id": 301,
+      "partCode": "PART-301",
+      "name": "铱金火花塞",
+      "model": "IR-8",
+      "specification": "M10×1.0",
+      "unit": "件",
+      "purchasePrice": 25.5,
+      "suggestedRetailPrice": 39.9,
+      "stockWarningValue": 20,
+      "category": "发动机系统",
+      "supplierId": 201
+    },
+    {
+      "id": 302,
+      "partCode": "PART-302",
+      "name": "前制动刹车片",
+      "model": "BP-20",
+      "specification": "前轮型",
+      "unit": "套",
+      "purchasePrice": 18,
+      "suggestedRetailPrice": 29.9,
+      "stockWarningValue": 15,
+      "category": "制动系统",
+      "supplierId": 202
+    }
+  ],
+  "warehouses": [
+    {
+      "warehouseCode": "SH",
+      "name": "上海仓",
+      "company": "供应链样例公司"
+    },
+    {
+      "warehouseCode": "GZ",
+      "name": "广州仓",
+      "company": "供应链样例公司"
+    }
+  ],
+  "inventory": [
+    {
+      "id": 401,
+      "partId": 301,
+      "currentQuantity": 12,
+      "reservedQuantity": 2,
+      "orderedQuantity": 0,
+      "projectedQuantity": 10,
+      "safetyStock": 20,
+      "warehouseCode": "SH",
+      "warehouseLocation": "SH-A01"
+    },
+    {
+      "id": 402,
+      "partId": 302,
+      "currentQuantity": 35,
+      "reservedQuantity": 5,
+      "orderedQuantity": 0,
+      "projectedQuantity": 30,
+      "safetyStock": 15,
+      "warehouseCode": "GZ",
+      "warehouseLocation": "GZ-B01"
+    }
+  ],
+  "orders": [
+    {
+      "id": 701,
+      "orderNumber": "PO20261120001",
+      "supplierId": 201,
+      "totalAmount": 255,
+      "status": 0,
+      "orderTime": "2026-11-20 10:30:00",
+      "remark": "11 月常规补货",
+      "orderDetail": [{"partId": 301, "quantity": 10, "unitPrice": 25.5, "remark": null}]
+    },
+    {
+      "id": 702,
+      "orderNumber": "PO20261122001",
+      "supplierId": 202,
+      "totalAmount": 360,
+      "status": 4,
+      "orderTime": "2026-11-22 14:00:00",
+      "remark": null,
+      "orderDetail": [{"partId": 302, "quantity": 20, "unitPrice": 18, "remark": null}]
+    }
+  ]
+}

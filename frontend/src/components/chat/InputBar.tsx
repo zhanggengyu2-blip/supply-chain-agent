@@ -4,26 +4,26 @@ import { useState, useRef, useCallback } from "react";
 import { Send } from "lucide-react";
 
 interface Props {
-  onSend: (message: string) => void;
-  disabled?: boolean;
+  onSend: (message: string) => boolean;
+  blockedReason?: string;
+  streaming?: boolean;
   queued?: number;
 }
 
-export default function InputBar({ onSend, disabled, queued = 0 }: Props) {
+export default function InputBar({ onSend, blockedReason, streaming, queued = 0 }: Props) {
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const handleSend = useCallback(() => {
-    if (!input.trim() || disabled) return;
-    onSend(input);
+    if (!input.trim() || blockedReason || !onSend(input)) return;
     setInput("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
-  }, [input, disabled, onSend]);
+  }, [input, blockedReason, onSend]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
@@ -46,7 +46,7 @@ export default function InputBar({ onSend, disabled, queued = 0 }: Props) {
             value={input}
             onChange={handleInput}
             onKeyDown={handleKeyDown}
-            placeholder={disabled ? "AI 正在回答，输入后会自动排队..." : "输入消息，Enter 发送..."}
+            placeholder={blockedReason || (streaming ? "AI 正在回答，发送后会自动排队…" : "输入消息，Enter 发送...")}
             rows={1}
             className="flex-1 min-w-0 resize-none outline-none text-sm text-gray-800 placeholder-gray-400 max-h-[120px]"
           />
@@ -57,7 +57,9 @@ export default function InputBar({ onSend, disabled, queued = 0 }: Props) {
           )}
           <button
             onClick={handleSend}
-            disabled={!input.trim()}
+            type="button"
+            aria-label={streaming ? "加入发送队列" : "发送消息"}
+            disabled={!input.trim() || Boolean(blockedReason)}
             className="shrink-0 p-2 bg-[#2563EB] hover:bg-[#1D4ED8] disabled:bg-gray-300 text-white rounded-lg transition-colors"
           >
             <Send size={16} />

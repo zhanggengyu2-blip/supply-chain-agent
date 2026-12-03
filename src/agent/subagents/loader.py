@@ -11,12 +11,14 @@ from pathlib import Path  # 导入路径库，用于处理文件路径
 from deepagents import SubAgent  # 导入子Agent类型（用于类型注解）
 from langchain_core.tools import BaseTool  # 导入工具基类，用于类型注解
 from ..log_utils import agent_logger  # 导入日志工具
+from ..tool_policy import select_tools
 
 # 配置文件目录：当前文件所在目录下的 configs 文件夹
 CONFIGS_DIR = Path(__file__).parent / "configs"
 # 子Agent配置的必填字段列表
 # 每个子Agent配置文件必须包含这些字段
 REQUIRED_FIELDS = ["name", "description", "system_prompt", "tools"]
+GENERAL_PURPOSE_NAME = "general-purpose"
 
 
 def _validate_subagent_config(config: dict) -> bool:
@@ -260,6 +262,18 @@ def resolve_subagent_tools(configs: list[dict], all_tools: list[BaseTool]) -> li
         # 添加到结果列表
         subagents.append(subagent_spec)
     
+    return subagents
+
+
+def build_subagent_specs(configs: list[dict], all_tools: list[BaseTool]) -> list[dict]:
+    subagents = resolve_subagent_tools(configs, all_tools)
+    # 用受只读策略约束的角色覆盖框架默认的通用子 Agent。
+    subagents.append({
+        "name": GENERAL_PURPOSE_NAME,
+        "description": "通用只读辅助任务",
+        "system_prompt": "仅使用阶段一允许的只读工具；不得执行真实 ERP 写入或命令。",
+        "tools": select_tools(all_tools),
+    })
     return subagents
 
 

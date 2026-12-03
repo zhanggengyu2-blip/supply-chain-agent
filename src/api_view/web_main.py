@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from .api.capabilities import router as capabilities_router
 from .api.chat import router as chat_router
 from .api.history import router as history_router
 from .web_config import close_mongo_client
@@ -68,7 +69,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="DeepAgent 智能采购助手",
-    description="基于 Harness Engineering 架构的ERPNext 供应链只读采购助手 API",
+    description="供应链采购助手 API，通过 MCP 查询本地模拟数据",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -85,6 +86,7 @@ app.add_middleware(
 # 注册路由
 app.include_router(chat_router)
 app.include_router(history_router)
+app.include_router(capabilities_router)
 
 # 文件下载目录（图表等生成文件）
 DOWNLOAD_DIR = Path(__file__).resolve().parent.parent / "download"

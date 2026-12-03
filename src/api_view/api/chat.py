@@ -8,16 +8,20 @@
 - display_messages 实时累积（用户消息 + 助手回复 + 工具调用）
 - SSE 事件协议: token / tool_start / tool_args / tool_result / tool_end / interrupt / done
 """
+import asyncio
 import json
 import uuid
+from contextlib import aclosing, suppress
 from typing import AsyncGenerator
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from langgraph.types import Command
 
 from ..agent_loader import agent_loader
+from ..conversation_title import generate_and_save_title
+from ..execution_display import FinalReply, ToolTrace
 from ...agent.schema import ChatRequest, ResumeRequest
 from ...agent.log_utils import web_logger
 
@@ -27,6 +31,36 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 def sse_event(event: str, data: dict) -> str:
     """格式化 SSE 事件（严格遵循 event:/data: 协议）"""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _interrupt_data(interrupt):
+    """提取实时对话和历史恢复共用的卡片字段。"""
+    value = getattr(interrupt, "value", interrupt)
+    if not isinstance(value, dict):
+        return None
+    if value.get("type") == "order_info_request":
+        data = {
+            "interrupt_type": "order_info_supplement",
+            "missing_fields": value.get("missing_fields", []),
+            "message": value.get("message", ""),
+            "extracted_data": value.get("current_data", {}),
+        }
+    elif isinstance(actions := value.get("action_requests"), list):
+        data = {
+            "interrupt_type": "hitl_approval",
+            "tool_name": value.get("tool_name", ""),
+            "tool_args": actions,
+            "order_data": actions,
+        }
+    else:
+        return None
+    if interrupt_id := getattr(interrupt, "id", None):
+        data["interrupt_id"] = interrupt_id
+    return data
+
+
+def _unique_interrupts(interrupts):
+    return list({getattr(item, "id", None) or id(item): item for item in interrupts}.values())
 
 
 # Harness 阶段 → 前端展示文案
@@ -69,24 +103,14 @@ async def stream_chat_response(
         event('hitl.resume', approved=any(d.get('type')=='approve' for d in decisions if isinstance(d,dict)),
               rejected=any(d.get('type')=='reject' for d in decisions if isinstance(d,dict)))
 
-    # 加载已有消息（恢复场景）或初始化
-    if resume_data is not None:
-        display_messages = await agent_loader.get_display_messages(thread_id)
-        current_input = Command(resume=resume_data)
-    else:
-        display_messages = await agent_loader.get_display_messages(thread_id)
-        display_messages.append({
-            "id": str(uuid.uuid4()),
-            "role": "user",
-            "content": message,
-            "timestamp": datetime.now().isoformat(),
-        })
-        current_input = {"messages": [{"role": "user", "content": message}]}
-
-    # 当前助手消息累积缓冲
+    input_id = str(uuid.uuid4()) if resume_data is None else None
+    final_reply = FinalReply(input_id)
+    tool_trace = ToolTrace()
+    tool_calls_buffer = tool_trace.rows
+    display_messages = []
+    assistant_id = str(uuid.uuid4())
+    assistant_timestamp = datetime.now().isoformat()
     assistant_content = ""
-    last_text_namespace = None
-    tool_calls_buffer = []
     thinking_emitted = False
     phase = "thinking"  # 当前阶段: thinking → planning → executing → reviewing → result
     last_phase = "thinking"  # 上次已发射的阶段（去重）
@@ -109,9 +133,35 @@ async def stream_chat_response(
     runtime_tokens = bind_runtime(user_id, agent_loader.store)
 
     try:
+        # 在锁内校验检查点，避免旧浏览器或断线后的普通消息跳过待审批操作。
+        try:
+            if resume_data is not None:
+                await validate_resume(session.agent, config, resume_data)
+            elif await _pending_interrupts(session.agent, config):
+                raise HTTPException(status_code=409, detail="请先处理当前会话的待审批操作或补充信息")
+        except HTTPException as error:
+            code = "resume_rejected" if resume_data is not None else "chat_blocked"
+            yield sse_event("error", {"code": code, "message": error.detail})
+            yield sse_event("done", {"thread_id": thread_id, "interrupted": False, "failed": True})
+            return
+
+        display_messages = await agent_loader.get_display_messages(thread_id)
         if resume_data is not None:
-            # 在持有运行锁时再次校验，避免重复恢复请求执行两次。
-            await validate_resume(session.agent, config, resume_data)
+            current_input = Command(resume={key: value for key, value in resume_data.items() if key != "interrupt_id"})
+            previous = display_messages[-1] if display_messages else None
+            if previous and previous["role"] == "assistant" and not previous["content"] and previous.get("toolCalls"):
+                # 待审批时已经展示的调用，与恢复后返回的结果属于同一条回复。
+                display_messages.pop()
+                assistant_id = previous["id"]
+                assistant_timestamp = previous["timestamp"]
+                tool_trace.restore(previous["toolCalls"])
+        else:
+            display_messages.append({
+                "id": input_id, "role": "user", "content": message,
+                "timestamp": datetime.now().isoformat(),
+            })
+            current_input = {"messages": [{"id": input_id, "role": "user", "content": message}]}
+
         # 发射“深度思考”事件（前端展示思考动画）
         yield sse_event("thinking", {"status": "start"})
 
@@ -124,6 +174,8 @@ async def stream_chat_response(
             # ===== 中断检测 + 结构化 Harness 状态读取（必须在 messages 处理之前）=====
             if chunk_type == "values":
                 if isinstance(chunk, dict):
+                    if not namespace and isinstance(chunk.get("messages"), list):
+                        final_reply.root_messages = chunk["messages"]
                     if not namespace and chunk.get("review_decision"):
                         decision = chunk["review_decision"]
                         event('review.decision', review=decision.get('decision')=='review')
@@ -173,48 +225,23 @@ async def stream_chat_response(
                     # LangGraph 使用 __interrupt__ 表示中断，同时兼容旧版状态键。
                     interrupts = chunk.get("__interrupt__") or chunk.get("interrupts")
                     if interrupts:
-                        for interrupt_item in interrupts:
-                            interrupt_value = (
-                                interrupt_item.value
-                                if hasattr(interrupt_item, "value")
-                                else interrupt_item
-                            )
-                            if isinstance(interrupt_value, dict):
-                                # 判断中断类型
-                                if interrupt_value.get("type") == "order_info_request":
-                                    yield sse_event("interrupt", {
-                                        "interrupt_type": "order_info_supplement",
-                                        "missing_fields": interrupt_value.get("missing_fields", []),
-                                        "message": interrupt_value.get("message", ""),
-                                        "extracted_data": interrupt_value.get("current_data", {}),
-                                    })
-                                elif "action_requests" in interrupt_value:
-                                    yield sse_event("interrupt", {
-                                        "interrupt_type": "hitl_approval",
-                                        "tool_name": interrupt_value.get("tool_name", ""),
-                                        "tool_args": interrupt_value.get("action_requests", {}),
-                                        "order_data": interrupt_value.get("action_requests", {}),
-                                    })
-                                else:
-                                    # 通用中断（interrupt_on 触发的审批）
-                                    yield sse_event("interrupt", {
-                                        "interrupt_type": "hitl_approval",
-                                        "tool_name": interrupt_value.get("tool_name", ""),
-                                        "tool_args": interrupt_value.get("tool_args", interrupt_value),
-                                        "order_data": interrupt_value.get("tool_args", interrupt_value),
-                                    })
-
-                        # 保存当前累积的消息
-                        if assistant_content:
+                        pending = _unique_interrupts(interrupts)
+                        data = _interrupt_data(pending[0]) if len(pending) == 1 else None
+                        # 将调用路径先保存，审批等待期间也能从历史读回。
+                        if tool_calls_buffer:
                             display_messages.append({
-                                "id": str(uuid.uuid4()),
+                                "id": assistant_id,
                                 "role": "assistant",
-                                "content": assistant_content,
+                                "content": "",
                                 "toolCalls": tool_calls_buffer,
-                                "timestamp": datetime.now().isoformat(),
+                                "timestamp": assistant_timestamp,
                             })
                         await agent_loader.save_display_messages(thread_id, display_messages)
                         await agent_loader.save_harness_trace(thread_id, harness_trace)
+                        if data is not None:
+                            yield sse_event("interrupt", data)
+                        else:
+                            yield sse_event("error", {"code": "unsupported_interrupt", "message": "当前任务存在工作台无法恢复的中断。"})
                         yield sse_event("done", {"thread_id": thread_id, "interrupted": True})
                         return
                 continue
@@ -244,7 +271,9 @@ async def stream_chat_response(
                             **review_data,
                             "timestamp": datetime.now().isoformat(),
                         })
-                        yield sse_event("review_result", review_data)
+                        yield sse_event("review_result", {
+                            "verdict": review_data["verdict"], "iteration": review_data["iteration"],
+                        })
                 continue
 
             # ===== Messages 流处理 =====
@@ -265,135 +294,54 @@ async def stream_chat_response(
                     continue
 
                 token_type = getattr(token, "type", "")
-                content = getattr(token, "content", "")
-                tool_call_chunks = getattr(token, "tool_call_chunks", None)
-                # 部分服务商会返回完整 AIMessage 中的工具调用，而不是消息片段。
-                if not tool_call_chunks and token_type == "ai":
-                    tool_call_chunks = [
-                        {"name": call["name"], "id": call["id"],
-                         "args": json.dumps(call.get("args", {}), ensure_ascii=False)}
-                        for call in (getattr(token, "tool_calls", None) or [])
-                    ]
-
-                # 带 tool_call_chunks 的 AIMessage → tool_start / tool_args 事件
-                if tool_call_chunks:
-                    # 首次收到工具调用时结束 thinking 状态
-                    if not thinking_emitted:
-                        yield sse_event("thinking", {"status": "end"})
-                        thinking_emitted = True
-                    for tc in tool_call_chunks:
-                        if isinstance(tc, dict):
-                            if tc.get("name"):
-                                tool_calls_buffer.append({
-                                    "id": tc.get("id", str(uuid.uuid4())),
-                                    "name": tc["name"],
-                                    "args": "",
-                                    "status": "running",
-                                })
-                                yield sse_event("tool_start", {
-                                    "name": tc["name"],
-                                    "id": tc.get("id", ""),
-                                })
-                            if tc.get("args"):
-                                # 追加到最近的 tool_call
-                                if tool_calls_buffer:
-                                    tool_calls_buffer[-1]["args"] += tc["args"]
-                                yield sse_event("tool_args", {"args": tc["args"]})
-                    continue
-
-                # ToolMessage 工具结果消息 → tool_result / tool_end 事件
-                if token_type == "tool":
-                    tool_name = getattr(token, "name", "unknown")
-                    tool_content = content if isinstance(content, str) else str(content)
-                    # 更新 buffer 中对应工具的状态
-                    for tc in tool_calls_buffer:
-                        if tc["name"] == tool_name and tc["status"] == "running":
-                            tc["result"] = tool_content[:1000]
-                            tc["status"] = "done"
-                            break
-
-                    # 检测 TODO 工具调用，发射任务列表更新事件
-                    if "todo" in tool_name.lower() or "task" in tool_name.lower():
-                        try:
-                            # 尝试从工具参数中提取 todo 列表
-                            todo_args = None
-                            for tc in tool_calls_buffer:
-                                if tc["name"] == tool_name and tc.get("args"):
-                                    todo_args = tc["args"]
-                                    break
-                            if todo_args:
+                if token_type in {"ai", "AIMessageChunk"}:
+                    if not namespace:
+                        final_reply.observe_model(token)
+                    for kind, data in tool_trace.record_calls(token, namespace, metadata if isinstance(metadata, dict) else {}):
+                        if not thinking_emitted:
+                            yield sse_event("thinking", {"status": "end"})
+                            thinking_emitted = True
+                        yield sse_event(kind, data)
+                elif token_type == "tool":
+                    for kind, data in tool_trace.record_result(token):
+                        if kind == "tool_result" and data["name"] == "write_todos":
+                            args = tool_trace.by_id[data["id"]]["args"]
+                            if args:
                                 yield sse_event("todo_update", {
-                                    "tool": tool_name,
-                                    "args": todo_args[:2000],
-                                    "result": tool_content[:500],
+                                    "tool": data["name"], "args": args[:2000], "result": data["content"][:500],
                                 })
-                        except Exception:
-                            pass
-
-                    yield sse_event("tool_result", {
-                        "name": tool_name,
-                        "content": tool_content[:2000],
-                    })
-                    yield sse_event("tool_end", {
-                        "id": getattr(token, "tool_call_id", ""),
-                    })
-                    continue
-
-                # AIMessage 纯文本 → token 事件
-                if content and isinstance(content, str):
-                    # 首次收到 token 时结束 thinking
-                    if not thinking_emitted:
-                        yield sse_event("thinking", {"status": "end"})
-                        thinking_emitted = True
-                    text_namespace = tuple(namespace or ())
-                    if assistant_content and last_text_namespace != text_namespace:
-                        # 子 Agent 与主 Agent 的回答是不同的 Markdown 文档。
-                        assistant_content += "\n\n"
-                        yield sse_event("token", {"content": "\n\n", "source": "main"})
-                    last_text_namespace = text_namespace
-                    assistant_content += content
-
-                    # 判断来源（通过 namespace 元组）
-                    source = "main"
-                    if namespace:
-                        ns_str = str(namespace)
-                        if "analyst" in ns_str:
-                            source = "analyst"
-                        elif "order" in ns_str:
-                            source = "order"
-                    yield sse_event("token", {"content": content, "source": source})
+                        yield sse_event(kind, data)
 
         # ===== 流正常结束 =====
-        if assistant_content:
+        assistant_content = final_reply.finish()
+        if assistant_content or tool_calls_buffer:
             display_messages.append({
-                "id": str(uuid.uuid4()),
+                "id": assistant_id,
                 "role": "assistant",
                 "content": assistant_content,
-                "toolCalls": tool_calls_buffer if tool_calls_buffer else None,
-                "timestamp": datetime.now().isoformat(),
+                "toolCalls": tool_calls_buffer or None,
+                "timestamp": assistant_timestamp,
             })
 
         await agent_loader.save_display_messages(thread_id, display_messages)
         await agent_loader.save_harness_trace(thread_id, harness_trace)
 
-        # 自动生成会话标题（首条消息前20字）
-        if message:
-            title = message[:20] + "..." if len(message) > 20 else message
-            await agent_loader.save_conversation(thread_id, user_id, title)
-
+        if not thinking_emitted:
+            yield sse_event("thinking", {"status": "end"})
+        if assistant_content:
+            yield sse_event("token", {"content": assistant_content, "source": "main"})
         yield sse_event("done", {"thread_id": thread_id, "interrupted": False})
 
     except Exception as e:
         web_logger.error(f"Stream error for thread {thread_id}: {e}", exc_info=True)
-        # 保存已产生的部分证据，但不将中途停止的运行标记为成功。
+        # 失败时保留调用证据和失败状态，草稿不进入用户历史。
         partial = list(display_messages)
-        if assistant_content:
-            partial.append({
-                "id": str(uuid.uuid4()), "role": "assistant",
-                "content": assistant_content + "\n\n> 本次执行中断，以上为部分结果，任务尚未完成。",
-                "toolCalls": tool_calls_buffer or None,
-                "execution_status": "failed", "timestamp": datetime.now().isoformat(),
-            })
+        partial.append({
+            "id": assistant_id, "role": "assistant",
+            "content": "本次执行中断，任务尚未完成。",
+            "toolCalls": tool_calls_buffer or None,
+            "execution_status": "failed", "timestamp": assistant_timestamp,
+        })
         try:
             await agent_loader.save_display_messages(thread_id, partial)
             await agent_loader.save_harness_trace(thread_id, harness_trace)
@@ -410,6 +358,22 @@ async def stream_chat_response(
         session.run_lock.release()
 
 
+async def _stream_with_title(
+    stream: AsyncGenerator[str, None], thread_id: str, user_id: str, message: str,
+) -> AsyncGenerator[str, None]:
+    title_task = asyncio.create_task(generate_and_save_title(thread_id, user_id, message))
+    try:
+        async with aclosing(stream) as events:
+            async for chunk in events:
+                if chunk.startswith("event: done\n") and await title_task:
+                    yield sse_event("history_updated", {"thread_id": thread_id})
+                yield chunk
+    finally:
+        title_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await title_task
+
+
 @router.post("/stream")
 async def chat_stream(request: ChatRequest):
     """SSE 流式对话端点"""
@@ -419,21 +383,23 @@ async def chat_stream(request: ChatRequest):
     await agent_loader.initialize() ###先把 Agent 需要的共享存储设施准备好，后面再按需创建具体用户的 Agent
 
     thread_id = request.thread_id or agent_loader.generate_thread_id()  # 前端未传入 thread_id 时，生成新的 UUID 作为会话 ID。
-    existing_owner = await agent_loader.get_conversation_user_id(thread_id) ###避免用户 A 直接使用用户 B 已有的 thread_id 继续对话
-    if existing_owner and existing_owner != request.user_id:
-        raise HTTPException(status_code=403, detail="该会话不属于当前用户")
-
     # 在流开始时就记录归属，确保在中断后 resume 能找到同一个用户沙箱。
-    title = request.message[:20] + "..." if len(request.message) > 20 else request.message ###取用户的前20个字符作为会话标题
-    await agent_loader.save_conversation(thread_id, request.user_id, title) ###保存会话归属和标题，方便后续 resume 和历史记录查询
+    try:
+        title_source = await agent_loader.save_conversation(thread_id, request.user_id)
+    except PermissionError as error:
+        raise HTTPException(status_code=403, detail="该会话不属于当前用户") from error
+
+    stream = stream_chat_response(
+        message=request.message,
+        thread_id=thread_id,
+        user_id=request.user_id,
+        username=request.username,
+    )
+    if title_source in {None, "pending"}:
+        stream = _stream_with_title(stream, thread_id, request.user_id, request.message)
 
     return StreamingResponse(
-        stream_chat_response(
-            message=request.message,
-            thread_id=thread_id,
-            user_id=request.user_id,
-            username=request.username,
-        ),
+        stream,
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -444,59 +410,73 @@ async def chat_stream(request: ChatRequest):
     ) ###返回 SSE 流响应，前端可通过 EventSource 接收实时消息和事件
 
 
+def _collect_snapshot_interrupts(snapshot):
+    yield from getattr(snapshot, "interrupts", ())
+    for task in getattr(snapshot, "tasks", ()):
+        yield from getattr(task, "interrupts", ())
+        nested = getattr(task, "state", None)
+        if nested is not None and not isinstance(nested, dict):
+            yield from _collect_snapshot_interrupts(nested)
+
+
+async def _pending_interrupts(agent, config):
+    try:
+        snapshot = await agent.aget_state(config, subgraphs=True)
+    except Exception as error:
+        web_logger.warning("Could not read chat checkpoint (%s)", type(error).__name__)
+        raise HTTPException(status_code=503, detail="暂时无法读取会话状态，请重试") from error
+    return _unique_interrupts(_collect_snapshot_interrupts(snapshot))
+
+
 async def validate_resume(agent, config, payload):
-    """根据检查点中的中断进行校验，包括嵌套子 Agent 的中断。"""
-    state = await agent.aget_state(config, subgraphs=True)
-    def collect(snapshot):
-        found = []
-        for task in getattr(snapshot, "tasks", ()):
-            found.extend(getattr(task, "interrupts", ()))
-            nested = getattr(task, "state", None)
-            if nested is not None and not isinstance(nested, dict):
-                found.extend(collect(nested))
-        return found
-    interrupts = {getattr(i, "id", str(n)): i for n, i in enumerate(collect(state))}
+    """根据最新检查点中的实际中断校验恢复请求。"""
+    interrupts = await _pending_interrupts(agent, config)
     if not interrupts:
         raise HTTPException(status_code=409, detail="会话没有待恢复的中断")
     if len(interrupts) != 1:
         raise HTTPException(status_code=409, detail="存在多个独立中断，当前工作台尚不支持同时恢复")
-    value = next(iter(interrupts.values())).value
-    if not isinstance(value, dict):
+    interrupt = interrupts[0]
+    if (expected_id := payload.get("interrupt_id")) and expected_id != getattr(interrupt, "id", None):
+        raise HTTPException(status_code=409, detail="审批申请已经变更，请重新查看")
+    data = _interrupt_data(interrupt)
+    if data is None:
         raise HTTPException(status_code=409, detail="不支持的中断格式")
-    if "action_requests" in value:
+    if data["interrupt_type"] == "hitl_approval":
         decisions = payload.get("decisions", [])
-        actions = value["action_requests"]
+        actions = data["order_data"]
         if len(decisions) != len(actions):
             raise HTTPException(status_code=422, detail="审批决定数量必须与待审批工具数量一致")
-        review_configs = value.get("review_configs", [])
+        review_configs = interrupt.value.get("review_configs", [])
         for index, decision in enumerate(decisions):
             allowed = review_configs[index].get("allowed_decisions", []) if index < len(review_configs) else ["approve", "reject"]
             if decision["type"] not in allowed:
                 raise HTTPException(status_code=422, detail="此中断不允许该审批决定")
-    elif value.get("type") == "order_info_request":
-        if not payload.get("supplement"):
-            raise HTTPException(status_code=422, detail="此中断需要补充信息")
-    else:
-        raise HTTPException(status_code=409, detail="不支持的中断格式")
+    elif not payload.get("supplement"):
+        raise HTTPException(status_code=422, detail="此中断需要补充信息")
+
+
+async def _conversation_owner(thread_id: str, user_id: str | None) -> str:
+    owner = await agent_loader.get_conversation_user_id(thread_id)
+    if owner is None or (user_id is not None and owner != user_id):
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return owner
 
 
 @router.post("/{thread_id}/resume")
-async def chat_resume(thread_id: str, request: ResumeRequest):
+async def chat_resume(thread_id: str, request: ResumeRequest, user_id: str | None = None):
     """中断恢复端点"""
     await agent_loader.initialize()
-    user_id = await agent_loader.get_conversation_user_id(thread_id)
-    if user_id is None:
-        raise HTTPException(status_code=404, detail="会话不存在")
-    session = await agent_loader.get_session(user_id)
-    await validate_resume(session.agent, agent_loader.create_config(thread_id, user_id),
-                          request.resume_data.model_dump(exclude_none=True))
+    owner = await _conversation_owner(thread_id, user_id)
+    session = await agent_loader.get_session(owner)
+    resume_data = request.resume_data.model_dump(exclude_none=True)
+    await validate_resume(session.agent, agent_loader.create_config(thread_id, owner), resume_data)
 
     return StreamingResponse(
         stream_chat_response(
             message="",
             thread_id=thread_id,
-            user_id=user_id,
-            resume_data=request.resume_data.model_dump(exclude_none=True),
+            user_id=owner,
+            resume_data=resume_data,
         ),
         media_type="text/event-stream",
         headers={
@@ -509,18 +489,25 @@ async def chat_resume(thread_id: str, request: ResumeRequest):
 
 
 @router.get("/{thread_id}/state")
-async def chat_state(thread_id: str):
-    """获取 Agent 状态（是否处于中断中）"""
-    await agent_loader.initialize()
-    user_id = await agent_loader.get_conversation_user_id(thread_id) or "default_user"
-    session = await agent_loader.get_session(user_id)
-    config = agent_loader.create_config(thread_id, user_id)
+async def chat_state(thread_id: str, response: Response, user_id: str | None = None):
+    """返回历史会话的实际待恢复中断和前端卡片所需数据。"""
+    response.headers["Cache-Control"] = "no-store"
     try:
-        state = await session.agent.aget_state(config)
-        is_interrupted = bool(state.next) if state else False
-        return {"thread_id": thread_id, "interrupted": is_interrupted}
-    except Exception:
-        return {"thread_id": thread_id, "interrupted": False}
+        await agent_loader.initialize()
+        owner = await _conversation_owner(thread_id, user_id)
+        session = await agent_loader.get_session(owner)
+        async with session.run_lock:
+            interrupts = await _pending_interrupts(session.agent, agent_loader.create_config(thread_id, owner))
+    except HTTPException:
+        raise
+    except Exception as error:
+        web_logger.warning("Could not read conversation state (%s)", type(error).__name__)
+        raise HTTPException(status_code=503, detail="暂时无法读取会话状态，请重试") from error
+    return {
+        "thread_id": thread_id,
+        "interrupted": bool(interrupts),
+        "interrupt_data": _interrupt_data(interrupts[0]) if len(interrupts) == 1 else None,
+    }
 
 
 @router.get("/{thread_id}/history")

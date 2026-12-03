@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Wrench, CheckCircle, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Wrench, CheckCircle, CircleX, Loader2 } from "lucide-react";
 import { ToolCallInfo } from "@/lib/types";
 
 interface Props {
@@ -14,6 +14,8 @@ export default function ToolCallDisplay({ toolCall }: Props) {
   const statusIcon =
     toolCall.status === "running" ? (
       <Loader2 size={13} className="text-blue-500 animate-spin" />
+    ) : toolCall.status === "error" ? (
+      <CircleX size={13} className="text-red-500" />
     ) : (
       <CheckCircle size={13} className="text-green-500" />
     );

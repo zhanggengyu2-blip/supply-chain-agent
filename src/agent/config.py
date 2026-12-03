@@ -3,6 +3,7 @@
 LLM、Store、Checkpointer、沙箱连接参数
 """
 import os
+from pathlib import Path
 from langchain_deepseek import ChatDeepSeek
 from .env_utils import get_env, get_env_int
 
@@ -73,6 +74,7 @@ SANDBOX_HEALTH_CHECK_INTERVAL_SECONDS = get_env_int(
 )
 
 # ============ 长期存储（Store）命名空间 ============
+SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills" / "erpnext"
 SKILLS_STORE_NAMESPACE = ("persisted-skills",)
 PREFERENCES_STORE_NAMESPACE = ("user-preferences",)
 
@@ -85,7 +87,3 @@ def skills_store_namespace(user_id: str) -> tuple[str, str]:
 MAX_MODEL_CALLS = get_env_int("MAX_MODEL_CALLS", 50)
 MAX_TOOL_CALLS = get_env_int("MAX_TOOL_CALLS", 30)
 SUMMARIZATION_THRESHOLD = 0.85  # 85% 上下文窗口时触发摘要
-
-# ============ 中断配置 ============
-# 未注册 ERP 写入工具；保留人工介入机制，供未来受控工具使用。
-INTERRUPT_ON_TOOLS = {}

@@ -12,7 +12,9 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain.agents import create_agent
 from langgraph.store.memory import InMemoryStore
+from deepagents.backends import CompositeBackend, StateBackend, StoreBackend
 
+from src.agent.config import skills_store_namespace
 from src.agent.progressive_skills import (
     SkillCatalog, ProgressiveSkillsMiddleware, attach_to_subagents, SLOT,
     safe_relative, metadata, CATALOG_LIMIT, DOCUMENT_LIMIT,
@@ -114,6 +116,53 @@ class ProgressiveSkillsTests(unittest.TestCase):
         self.store.delete(("persisted-skills", "alice"), "my-skill/SKILL.md")
         self.assertNotIn("newname", self.catalog.index())
         self.assertFalse(self.call("read_skill", {"skill_id": "user/my-skill/SKILL.md"})["success"])
+
+    def test_catalog_discovers_persisted_files_written_through_deepagents(self):
+        namespace = skills_store_namespace("alice")
+        backend = CompositeBackend(
+            default=StateBackend(),
+            routes={"/persisted-skills/": StoreBackend(store=self.store, namespace=lambda _: namespace)},
+        )
+        document = "---\nname: warehouse\ndescription: Warehouse notes\n---\nRead examples.txt."
+        backend.write("/persisted-skills/warehouse/SKILL.md", document)
+        backend.write("/persisted-skills/warehouse/examples.txt", "WAREHOUSE_EXAMPLE")
+        self.assertIsNotNone(self.store.get(namespace, "/warehouse/SKILL.md"))
+
+        catalog = SkillCatalog(self.root, self.store, "alice")
+        tools = {t.name: t for t in catalog.tools()}
+        listed = json.loads(tools["list_skills"].invoke({"query": "warehouse"}))
+        skill_id = "user/warehouse/SKILL.md"
+        self.assertEqual([entry["id"] for entry in listed["skills"]], [skill_id])
+        self.assertNotIn("Read examples.txt", catalog.index())
+
+        read = json.loads(tools["read_skill"].invoke({"skill_id": skill_id}))
+        self.assertEqual(read["content"], document)
+        self.assertIsNone(read["execution_path"])
+        resource = json.loads(tools["read_skill_resource"].invoke({
+            "skill_id": skill_id, "path": "examples.txt",
+        }))
+        self.assertEqual(resource["content"], "WAREHOUSE_EXAMPLE")
+        self.assertIsNone(resource["execution_path"])
+        self.assertNotIn(skill_id, SkillCatalog(self.root, self.store, "bob").index())
+
+    def test_user_skill_duplicate_keeps_existing_record_and_its_resources(self):
+        self.put(key="shared/SKILL.md", text="---\nname: Installed\n---\nINSTALLED")
+        self.put(key="/shared/SKILL.md", text="---\nname: Virtual\n---\nVIRTUAL")
+        self.put(key="/shared/ref.txt", text="VIRTUAL_ONLY")
+        skill_id = "user/shared/SKILL.md"
+        entries = self.call("list_skills", {"query": "shared"})["skills"]
+        self.assertEqual([(entry["id"], entry["name"]) for entry in entries], [(skill_id, "Installed")])
+        self.assertIn("INSTALLED", self.call("read_skill", {"skill_id": skill_id})["content"])
+        self.assertFalse(self.call("read_skill_resource", {"skill_id": skill_id, "path": "ref.txt"})["success"])
+
+    def test_no_sandbox_does_not_advertise_execution_path(self):
+        self.catalog.sandbox = False
+        self.put()
+        for skill_id in (self.id, "user/my-skill/SKILL.md"):
+            with self.subTest(skill_id=skill_id):
+                result = self.call("read_skill", {"skill_id": skill_id})
+                self.assertTrue(result["success"])
+                self.assertIsNone(result["execution_path"])
 
     def test_no_cache_so_rebuild_can_read_same_persisted_version(self):
         self.put()

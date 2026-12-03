@@ -33,16 +33,8 @@ def direct_mcp_http_client(headers=None, timeout=None, auth=None):
     return httpx.AsyncClient(headers=headers, timeout=timeout, auth=auth, trust_env=False)
 
 
-async def load_mcp_tools(force_refresh: bool = False) -> List[BaseTool]:
-    """
-    异步加载 MCP 工具列表（带重试和缓存）.
-
-    参数：
-        force_refresh: 强制刷新缓存
-
-    返回值：
-        MCP 工具列表，连接失败时返回空列表
-    """
+async def discover_mcp_tools(force_refresh: bool = False) -> List[BaseTool] | None:
+    """发现 MCP 工具。连接失败返回 None，服务返回空清单时保留空列表。"""
     global _cached_tools, _cache_time
 
     # 检查缓存
@@ -94,7 +86,12 @@ async def load_mcp_tools(force_refresh: bool = False) -> List[BaseTool]:
         f"All {MAX_RETRIES} MCP connection attempts failed. Last error: {last_error}. "
         f"Agent will operate without ERP tools."
     )
-    return []
+    return None
+
+
+async def load_mcp_tools(force_refresh: bool = False) -> List[BaseTool]:
+    """供 Agent 加载工具，MCP 不可用时以空清单继续运行。"""
+    return await discover_mcp_tools(force_refresh) or []
 
 
 def load_mcp_tools_sync(force_refresh: bool = False) -> List[BaseTool]:

@@ -1,13 +1,14 @@
 "use client";
 
-import { Conversation } from "@/lib/types";
+import { Conversation, ConversationUpdate } from "@/lib/types";
 import HistoryItem from "./HistoryItem";
 
 interface Props {
   conversations: Conversation[];
   activeThreadId: string;
   onSelect: (id: string) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => Promise<void>;
+  onUpdate: (id: string, changes: ConversationUpdate) => Promise<void>;
 }
 
 export default function HistoryList({
@@ -15,6 +16,7 @@ export default function HistoryList({
   activeThreadId,
   onSelect,
   onDelete,
+  onUpdate,
 }: Props) {
   if (conversations.length === 0) {
     return (
@@ -33,6 +35,7 @@ export default function HistoryList({
           active={conv.thread_id === activeThreadId}
           onSelect={onSelect}
           onDelete={onDelete}
+          onUpdate={onUpdate}
         />
       ))}
     </div>

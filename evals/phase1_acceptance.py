@@ -23,7 +23,6 @@ from langchain_core.tools import tool
 from src.agent import env_utils  # 仅加载本项目的配置
 from src.agent.config import get_llm
 from src.agent.observability import Trace, client as langfuse_client
-from src.agent.tool_policy import ERP_READ_TOOLS
 from src.mcp_server.erpnext.client import ERPNextClient, ERPNextError
 from src.mcp_server.erpnext.models import ERPNextSettings, Query, BinQuery, PurchaseOrderQuery
 from src.mcp_server.erpnext.adapter import ERPNextAdapter
@@ -183,7 +182,8 @@ async def main(args):
     try:
         async with Client(mcp_url,timeout=10) as mcp:
             names={t.name for t in await mcp.list_tools()}
-            report['mcp']={'status':'passed' if names==ERP_READ_TOOLS else 'failed','tools':sorted(names),'write_tools_registered':bool(names-ERP_READ_TOOLS)}
+            expected_names = set(MAPPING.values())
+            report['mcp']={'status':'passed' if names==expected_names else 'failed','tools':sorted(names),'write_tools_registered':bool(names-expected_names)}
     except Exception as exc: report['mcp']=safe_error(exc)
     report['model']=await verify_model() if args.model else {'status':'not_tested','reason':'Model check not requested; --model explicitly runs the configured endpoint.'}
     report['erp']=await verify_erp(mcp_url) if args.erp else {'status':'blocked' if missing(ERP_FIELDS) else 'not_tested','missing':missing(ERP_FIELDS)}

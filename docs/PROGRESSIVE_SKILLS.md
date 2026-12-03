@@ -31,10 +31,10 @@
 
 - `src/agent/progressive_skills.py`：目录发现、frontmatter 解析、读取工具、中间件及子 Agent 接入。
 - `src/agent/main_agent.py`：替换全量正文注入，注册三个工具；`skills=None` 避免与框架内置加载器重复运行。
-- 基础技能读取项目 `src/skills`，用户技能读取 Store 的 `("persisted-skills", user_id)` 命名空间。工具参数不能指定其他用户。
+- 当前本地模拟工具链的基础目录为 `src/skills/erpnext`。用户技能读取 `skills_store_namespace(user_id)` 对应的 Store 命名空间。目录识别旧安装记录 `技能名/SKILL.md` 和 DeepAgents 文件后端的 `/技能名/SKILL.md`，并返回统一的 `user/技能名/SKILL.md`。同名时优先读取有效的旧安装记录，其资源从同一套键中读取。
 - 目录每次模型调用前重新发现，同一缓存 Session 也能看到持久化技能的安装、修改和删除。异步模型调用中的同步发现在线程中执行。
 - 只有 frontmatter 的名称与描述进入目录，不会从正文截取摘要。独立 Markdown 只有显式 description 且同目录没有 SKILL.md 时才视作旧格式技能。
-- SkillsSyncMiddleware / UserSkillsRestoreMiddleware 仍负责沙箱物理文件和依赖。本文的按需加载指进入模型上下文的时机，不是“只有选中技能才下载文件”。
+- 当前 `StateBackend` 模式从宿主机目录或 Store 读取技能文本。`SkillsSyncMiddleware` 只检查本地目录，`UserSkillsRestoreMiddleware` 在没有沙箱时跳过物理恢复。当前入口注册技能目录、正文和资源的读取工具。
 
 ## 边界与限制
 
@@ -44,7 +44,7 @@
 - 技能是低信任参考资料；工具只读，不会执行脚本。原有订单审批与工具授权仍有效。技能可见性不是独立细粒度权限系统。
 - “先正文、后资源”由提示引导，不是强制状态机；已知资源可以直接读取。也不能保证模型每次都选对技能，应结合真实任务继续评估选择质量。
 - 已读正文作为 ToolMessage 保留在当前历史中，由现有上下文压缩机制处理，不会自动逐轮驱逐。没有新增技能结果缓存，因此重复读取仍会产生工具结果和上下文开销。
-- 读取内容来自项目文件/用户 Store。返回的 `execution_path` 在 Docker 模式下是预期同步位置，不代表这个工具已经确认物理文件与依赖恢复成功；无 Docker 时不保证用户技能可在该路径执行。
+- 当前 `StateBackend` 模式返回 `execution_path: null`，资源通过 `read_skill_resource` 读取。旧 Docker 模式中，已配置同步的基础文件及旧安装记录可返回预期位置，实际文件与依赖仍由沙箱同步和恢复负责。StoreBackend 虚拟文件通过读取工具访问。
 - 删除/更新会改变下一次目录及读取结果，但不会抹除已经进入对话历史的旧内容。
 
 ## 测试与测量
@@ -69,7 +69,7 @@
 
 1. 问“你好”，查看首轮模型输入中仅有技能目录，没有全量技能正文。
 2. 要求“先列出与采购相关的技能，然后读取合适技能，按需要查看其引用文件”，检查工具调用依次按需发生。
-3. 安装用户技能后，在同一会话调用 `list_skills` 验证可发现；用另一个用户验证不可见。
+3. 如果 Store 已有用户技能记录，在同一会话调用 `list_skills` 验证可发现，再用另一个用户验证不可见。
 4. 触发子任务，确认子 Agent 拥有相同的读取工具；不要要求它预读全部技能。
 
 本次分支为 `codex/progressive-skills`，改造前基线标签已保留。需要对照时用单独 worktree 检出基线，不要用强制重置覆盖当前工作。

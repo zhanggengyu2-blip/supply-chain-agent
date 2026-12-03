@@ -6,14 +6,16 @@ from unittest.mock import patch, AsyncMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 from deepagents import create_deep_agent
 from deepagents.backends import StateBackend
 from langchain.agents.middleware import TodoListMiddleware
 from src.test.test_progressive_skills import RecordingModel
+from src.agent.config import skills_store_namespace
 from src.agent.tool_policy import ReadOnlyToolPolicy, select_tools
 from src.agent.main_agent import create_main_agent
 from src.api_view.api import chat
@@ -25,7 +27,7 @@ def call(name, args, id="call-1"):
     return AIMessage(content="", tool_calls=[{"name":name,"args":args,"id":id}])
 
 @tool
-def erpnext_suppliers(query: dict) -> str:
+def supplier_page() -> str:
     """读取模拟供应商。"""
     return "SUP-001"
 
@@ -42,32 +44,66 @@ def build_main(model, tools=None, store=None):
 
 async def test_actual_main_planning_create_update_and_query():
     model=RecordingModel(responses=[
+        call("read_skill", {"skill_id": "builtin/read-procurement/SKILL.md"}),
         call("write_todos",{"todos":[{"content":"查询供应商","status":"in_progress"}]}),
-        call("erpnext_suppliers",{"query":{}}),
+        call("supplier_page", {}),
         call("write_todos",{"todos":[{"content":"查询供应商","status":"completed"}]}),
         AIMessage(content="done"),
     ])
-    graph=build_main(model,[erpnext_suppliers, order_create])
+    graph=build_main(model,[supplier_page, order_create])
     states=[s async for s in graph.astream({"messages":[HumanMessage(content="查询供应商")]}, {"configurable":{"thread_id":"plan"}}, stream_mode="values")]
     assert any(s.get("todos",[{}])[0].get("status")=="in_progress" for s in states if s.get("todos"))
     assert states[-1]["todos"][0]["status"] == "completed"
     assert any(getattr(m,"content",None)=="SUP-001" for m in states[-1]["messages"])
+    skill = next(message for message in states[-1]["messages"]
+                 if isinstance(message, ToolMessage) and message.name == "read_skill")
+    assert json.loads(skill.content)["execution_path"] is None
+    assert "builtin/read-procurement/SKILL.md" in str(model.seen[0])
+    assert "## 说明结果" not in str(model.seen[0])
+    assert "## 说明结果" in str(model.seen[1])
     assert all("order_create" not in str(getattr(t,"name",t)) for t in select_tools([order_create]))
 
-async def test_actual_procurement_subagent_delegation():
-    child=RecordingModel(responses=[call("erpnext_suppliers",{"query":{}}), AIMessage(content="SUP-001")])
-    parent=RecordingModel(responses=[call("task",{"description":"查询供应商","subagent_type":"procurement-order"}),AIMessage(content="done")])
-    from src.agent.subagents.loader import resolve_subagent_tools as resolve
-    def resolve_with_model(configs, tools):
-        specs=resolve(configs,tools)
-        for spec in specs: spec["model"]=child
-        return specs
-    with patch("src.agent.subagents.loader.resolve_subagent_tools", side_effect=resolve_with_model):
-        graph=build_main(parent,[erpnext_suppliers])
-    result=await graph.ainvoke({"messages":[HumanMessage(content="查询供应商")]},{"configurable":{"thread_id":"delegate"}})
+@pytest.mark.parametrize("role", ["procurement-order", "procurement-analyst", "general-purpose"])
+async def test_actual_procurement_subagent_delegation(role):
+    from src.agent.progressive_skills import attach_to_subagents
+
+    skill_id = "builtin/supplier-analysis/SKILL.md"
+    store = InMemoryStore()
+    store.put(skills_store_namespace("default_user"), "/receiving/SKILL.md", {"content": "Receiving notes"})
+    store.put(skills_store_namespace("another_user"), "/private/SKILL.md", {"content": "Private notes"})
+    child = RecordingModel(responses=[
+        call("list_skills", {}),
+        call("read_skill", {"skill_id": skill_id}),
+        call("supplier_page", {}),
+        AIMessage(content="SUP-001"),
+    ])
+    parent = RecordingModel(responses=[
+        call("task", {"description": "查询供应商", "subagent_type": role}),
+        AIMessage(content="done"),
+    ])
+
+    def attach_with_model(specs, catalog, tools):
+        attach_to_subagents(specs, catalog, tools)
+        for spec in specs:
+            if spec["name"] == role:
+                spec["model"] = child
+
+    with patch("src.agent.progressive_skills.attach_to_subagents", side_effect=attach_with_model):
+        graph = build_main(parent, [supplier_page], store=store)
+    result = await graph.ainvoke(
+        {"messages": [HumanMessage(content="查询供应商")]},
+        {"configurable": {"thread_id": "delegate"}},
+    )
     assert result["messages"][-1].content == "done"
-    assert len(child.seen)==2
-    assert "SUP-001" in str(child.seen[-1])
+    assert len(child.seen) == 4
+    assert skill_id in str(child.seen[0])
+    assert "user/receiving/SKILL.md" in str(child.seen[1])
+    assert "user/private/SKILL.md" not in str(child.seen[1])
+    assert "builtin/inventory-optimizer/SKILL.md" in str(child.seen[0])
+    assert "## 查询资料" not in str(child.seen[1])
+    assert "## 查询资料" in str(child.seen[2])
+    assert "安全库存估算为" not in str(child.seen[2])
+    assert "SUP-001" in str(child.seen[3])
 
 @pytest.mark.parametrize("decision,expected",[("approve",1),("reject",0)])
 async def test_real_graph_hitl_via_api_and_sse(decision, expected):
@@ -128,9 +164,9 @@ def test_resume_validation():
 async def test_real_main_sse_plan_tool_and_completion():
     model=RecordingModel(responses=[
         call("write_todos",{"todos":[{"content":"读取供应商","status":"in_progress"}]}),
-        call("erpnext_suppliers",{"query":{}}),
+        call("supplier_page", {}),
         call("write_todos",{"todos":[{"content":"读取供应商","status":"completed"}]}),AIMessage(content="done")])
-    graph=build_main(model,[erpnext_suppliers])
+    graph=build_main(model,[supplier_page])
     session=SimpleNamespace(agent=graph,run_lock=asyncio.Lock())
     with ExitStack() as stack:
         stack.enter_context(patch.object(chat.agent_loader,"get_session",AsyncMock(return_value=session)))
@@ -156,3 +192,28 @@ async def test_approval_never_overrides_write_policy():
     result=await graph.ainvoke(Command(resume={"decisions":[{"type":"approve"}]}),config)
     assert any(getattr(m,"status",None)=="error" and "只读策略" in str(m.content) for m in result["messages"])
     assert result["messages"][-1].content=="blocked"
+
+
+@pytest.mark.parametrize(("decision", "expected"), [("approve", [301]), ("reject", [])])
+async def test_main_agent_gates_mock_writes(decision, expected):
+    executed = []
+
+    @tool
+    async def inventory_inbound(part_id: int) -> str:
+        """模拟入库。"""
+        executed.append(part_id)
+        return "updated"
+
+    inventory_inbound.metadata = {"_meta": {"supply_chain_mock_write": True}}
+    model = RecordingModel(responses=[
+        call("inventory_inbound", {"part_id": 301}),
+        AIMessage(content="done"),
+    ])
+    graph = build_main(model, [inventory_inbound])
+    config = {"configurable": {"thread_id": f"mock-write-{decision}"}}
+    first = await graph.ainvoke({"messages": [HumanMessage(content="模拟入库")]}, config)
+    assert first["__interrupt__"]
+    assert not executed
+    result = await graph.ainvoke(Command(resume={"decisions": [{"type": decision}]}), config)
+    assert result["messages"][-1].content == "done"
+    assert executed == expected

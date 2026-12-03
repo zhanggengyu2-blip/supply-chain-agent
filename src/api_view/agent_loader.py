@@ -8,9 +8,15 @@ from dataclasses import dataclass
 from typing import Any, Optional
 from datetime import datetime
 
+from pymongo import ReturnDocument
+
 from ..agent.log_utils import web_logger
 from ..agent.schema import ProcurementContext
 from .web_config import get_db
+
+
+def _conversation_for_display(doc: dict) -> dict:
+    return {**doc, "_id": str(doc["_id"]), "pinned": bool(doc.get("pinned"))}
 
 
 @dataclass
@@ -173,24 +179,55 @@ class AgentLoader:
         doc = await db.display_messages.find_one({"thread_id": thread_id})
         return doc.get("messages", []) if doc else []
 
-    async def save_conversation(self, thread_id: str, user_id: str, title: str = "新对话"):
-        """保存/更新会话记录"""
+    async def save_conversation(self, thread_id: str, user_id: str) -> str | None:
+        """初始化会话归属，刷新最近对话时间，并返回标题来源。"""
         db = get_db()
-        await db.conversations.update_one(
+        now = datetime.now().isoformat()
+        doc = await db.conversations.find_one_and_update(
             {"thread_id": thread_id},
-            {"$set": {"user_id": user_id, "title": title, "updated_at": datetime.now().isoformat()},
-             "$setOnInsert": {"created_at": datetime.now().isoformat()}},
+            {"$setOnInsert": {"user_id": user_id, "title": "新对话", "title_source": "pending",
+                              "pinned": False, "created_at": now, "updated_at": now}},
             upsert=True,
+            return_document=ReturnDocument.AFTER,
         )
+        if doc["user_id"] != user_id:
+            raise PermissionError("该会话不属于当前用户")
+        await db.conversations.update_one(
+            {"_id": doc["_id"], "user_id": user_id}, {"$max": {"updated_at": now}},
+        )
+        return doc.get("title_source")
+
+    async def update_conversation(
+        self, thread_id: str, user_id: str, *, title: str | None = None, pinned: bool | None = None,
+    ) -> dict | None:
+        """更新当前用户会话的标题或置顶状态。"""
+        changes = {}
+        if title is not None:
+            changes.update(title=title, title_source="manual")
+        if pinned is not None:
+            changes["pinned"] = pinned
+        doc = await get_db().conversations.find_one_and_update(
+            {"thread_id": thread_id, "user_id": user_id},
+            {"$set": changes},
+            return_document=ReturnDocument.AFTER,
+        )
+        return _conversation_for_display(doc) if doc else None
+
+    async def save_generated_title(self, thread_id: str, user_id: str, title: str) -> bool:
+        """仅替换待提炼或旧版标题，手动标题始终优先。"""
+        result = await get_db().conversations.update_one(
+            {"thread_id": thread_id, "user_id": user_id,
+             "title_source": {"$nin": ["manual", "generated"]}},
+            {"$set": {"title": title, "title_source": "generated"}},
+        )
+        return result.modified_count > 0
 
     async def get_conversations(self, user_id: str) -> list:
         """获取用户的会话列表"""
         db = get_db()
         cursor = db.conversations.find({"user_id": user_id}).sort("updated_at", -1)
-        conversations = []
-        async for doc in cursor:
-            doc["_id"] = str(doc["_id"])
-            conversations.append(doc)
+        conversations = [_conversation_for_display(doc) async for doc in cursor]
+        conversations.sort(key=lambda doc: doc["pinned"], reverse=True)
         return conversations
 
     async def get_conversation_user_id(self, thread_id: str) -> str | None:

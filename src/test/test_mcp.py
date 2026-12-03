@@ -1,69 +1,42 @@
-"""
-MCP Server 连接测试
-验证 MCP Server 是否正常运行，所有工具是否可调用
-"""
+"""手动验收当前 MCP 服务。运行 python -m src.test.test_mcp。"""
+
 import asyncio
-import sys
-import os
+import json
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from fastmcp import Client
+from fastmcp.client.transports import SSETransport
 
-from agent.env_utils import load_env
-load_env()
+from src.agent.config import MCP_SSE_URL
+from src.agent.tool_policy import ERP_READ_TOOLS, MOCK_WRITE_TOOLS
+from src.agent.tools.mcp_client import direct_mcp_http_client
 
 
-async def test_mcp_connection():
-    """测试 MCP Server 连接和工具调用"""
-    from langchain_mcp_adapters.client import MultiServerMCPClient
+async def verify_mcp_connection():
+    transport = SSETransport(MCP_SSE_URL, httpx_client_factory=direct_mcp_http_client)
+    async with Client(transport, timeout=10) as client:
+        tools = await client.list_tools()
+        names = {tool.name for tool in tools}
+        writes = {tool.name for tool in tools if (tool.meta or {}).get("supply_chain_mock_write")}
+        if names != ERP_READ_TOOLS | MOCK_WRITE_TOOLS or writes != MOCK_WRITE_TOOLS:
+            raise RuntimeError("运行中的 MCP 服务工具清单与当前允许名单不一致")
 
-    mcp_url = os.getenv("MCP_SERVER_URL", "http://localhost:9000")
-    print(f"[1] 连接 MCP Server: {mcp_url}/sse")
+        queries = [
+            ("supplier_page", {"name": "华东"}),
+            ("part_page", {"name": "火花塞"}),
+            ("warehouse_list", {"warehouse_code": "SH"}),
+            ("inventory_page", {"part_code": "PART-301", "warehouse_code": "SH"}),
+            ("order_page", {"supplier_id": 201}),
+        ]
+        for name, args in queries:
+            result = await client.call_tool(name, args)
+            payload = json.loads(result.content[0].text)
+            rows = payload["data"] if name == "warehouse_list" else payload["data"]["records"]
+            if payload["code"] != 200 or not rows:
+                raise RuntimeError(f"{name} 未返回预期的模拟查询结果")
+            print(f"{name} 通过")
 
-    client = MultiServerMCPClient({
-        "erp": {
-            "url": f"{mcp_url}/sse",
-            "transport": "sse",
-        }
-    })
-
-    try:
-        tools = await client.get_tools()
-        print(f"[2] 获取到 {len(tools)} 个工具:")
-        for t in tools:
-            print(f"    - {t.name}: {t.description[:50]}...")
-
-        # 测试 supplier_query
-        print("\n[3] 测试 supplier_query...")
-        supplier_tool = next((t for t in tools if "supplier" in t.name), None)
-        if supplier_tool:
-            result = await supplier_tool.ainvoke({"name": ""})
-            print(f"    结果: {str(result)[:200]}")
-        else:
-            print("    ⚠ 未找到 supplier 工具")
-
-        # 测试 inventory_warning
-        print("\n[4] 测试 inventory_warning...")
-        inv_tool = next((t for t in tools if "inventory" in t.name), None)
-        if inv_tool:
-            result = await inv_tool.ainvoke({})
-            print(f"    结果: {str(result)[:200]}")
-        else:
-            print("    ⚠ 未找到 inventory 工具")
-
-        # 测试 part_page
-        print("\n[5] 测试 part_page...")
-        part_tool = next((t for t in tools if "part" in t.name), None)
-        if part_tool:
-            result = await part_tool.ainvoke({"current": 1, "size": 5})
-            print(f"    结果: {str(result)[:200]}")
-        else:
-            print("    ⚠ 未找到 part 工具")
-
-        print("\n✓ MCP 测试完成")
-
-    finally:
-        await client.close()
+    print(f"MCP 提供 {len(names)} 个工具，含 {len(writes)} 个模拟写入工具。")
 
 
 if __name__ == "__main__":
-    asyncio.run(test_mcp_connection())
+    asyncio.run(verify_mcp_connection())

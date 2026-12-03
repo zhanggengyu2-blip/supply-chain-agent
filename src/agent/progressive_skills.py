@@ -12,6 +12,7 @@ import json
 from pathlib import Path, PurePosixPath
 
 import yaml
+from .config import skills_store_namespace
 from .observability import measured
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import SystemMessage
@@ -72,7 +73,7 @@ class SkillCatalog:
     def __init__(self, root, store=None, user_id="default_user", sandbox=False):
         self.root = Path(root).resolve()
         self.store = store
-        self.namespace = ("persisted-skills", user_id)
+        self.namespace = skills_store_namespace(user_id)
         self.sandbox = sandbox
 
     def local_path(self, relative, base=None):
@@ -100,6 +101,8 @@ class SkillCatalog:
             data = base64.b64decode(content, validate=True)
         elif isinstance(content, str):
             data = content.encode("utf-8")
+        elif isinstance(content, list) and all(isinstance(line, str) for line in content):
+            data = "\n".join(content).encode("utf-8")
         elif isinstance(content, bytes):
             data = content
         else:
@@ -128,6 +131,7 @@ class SkillCatalog:
             except (ValueError, OSError, UnicodeError):
                 continue
         if self.store is not None:
+            user_entries = {}
             try:
                 for offset in range(0, 2000, 100):
                     batch = self.store.search(self.namespace, limit=100, offset=offset)
@@ -136,11 +140,16 @@ class SkillCatalog:
                             continue
                         key = getattr(item, "key", "")
                         try:
-                            safe_relative(key)
-                            if not key.endswith("/SKILL.md"):
+                            # StoreBackend 写入以 / 开头的键，旧安装记录使用相对路径。
+                            if not isinstance(key, str):
+                                continue
+                            relative = safe_relative(key.removeprefix("/"))
+                            if not relative.endswith("/SKILL.md"):
                                 continue
                             content = self.decode(item.value, DOCUMENT_LIMIT)
-                            result.append({"id": "user/"+key, **metadata(content[:HEADER_LIMIT], PurePosixPath(key).parent.name)})
+                            if key == relative or relative not in user_entries:
+                                meta = metadata(content[:HEADER_LIMIT], PurePosixPath(relative).parent.name)
+                                user_entries[relative] = {"id": "user/" + relative, **meta}
                         except (ValueError, UnicodeError):
                             continue
                     if len(batch) < 100:
@@ -149,6 +158,7 @@ class SkillCatalog:
                     warnings.append("用户技能发现扫描达到 2000 条文件记录上限；目录可能不完整")
             except Exception:
                 warnings.append("用户技能 Store 暂不可用；基础技能仍可读取")
+            result.extend(user_entries.values())
         # ID 包含来源标识，同名条目不会覆盖其他来源的条目。
         return sorted({e["id"]: e for e in result}.values(), key=lambda x: x["id"]), warnings
 
@@ -166,13 +176,21 @@ class SkillCatalog:
                     header = stream.read(HEADER_LIMIT)
                 if (path.parent / "SKILL.md").exists() or metadata(header, path.stem)["description"].startswith("未提供"):
                     raise ValueError("Not a catalogued skill")
-        else:
-            if self.store is None or not key.endswith("/SKILL.md"):
-                raise ValueError("Unknown user skill")
-            item = self.store.get(self.namespace, key)
-            if item is None:
-                raise ValueError("User skill no longer exists")
+        elif self.store is None or not key.endswith("/SKILL.md"):
+            raise ValueError("Unknown user skill")
         return origin, key
+
+    def _read_user_document(self, key):
+        # 同名时优先保留旧安装记录。正文和资源使用同一套键，避免混用版本。
+        for stored_key in (key, "/" + key):
+            item = self.store.get(self.namespace, stored_key)
+            if item is None:
+                continue
+            try:
+                return stored_key, self.decode(item.value, DOCUMENT_LIMIT)
+            except ValueError:
+                continue
+        raise ValueError("User skill does not exist or has invalid content")
 
     @measured('skills.read')
     def read(self, skill_id, resource=None):
@@ -192,20 +210,23 @@ class SkillCatalog:
             if path.stat().st_size > limit:
                 raise ValueError("File exceeds size limit")
             text = path.read_text(encoding="utf-8")
-            location = "/skills/"+path.relative_to(self.root).as_posix() if self.sandbox else str(path)
+            location = "/skills/" + path.relative_to(self.root).as_posix() if self.sandbox else None
         else:
-            target = str(PurePosixPath(key).parent / relative) if relative else key
+            stored_key, text = self._read_user_document(key)
+            skill_dir = PurePosixPath(stored_key).parent
+            target = str(skill_dir / relative) if relative else stored_key
             if relative:
                 parent = PurePosixPath(target).parent
-                while parent != PurePosixPath(key).parent:
+                while parent != skill_dir:
                     if self.store.get(self.namespace, str(parent / "SKILL.md")) is not None:
                         raise ValueError("Resource belongs to another skill")
                     parent = parent.parent
-            item = self.store.get(self.namespace, target)
-            if item is None:
-                raise ValueError("User skill resource does not exist")
-            text = self.decode(item.value, limit)
-            location = "/skills/custom/"+target
+                item = self.store.get(self.namespace, target)
+                if item is None:
+                    raise ValueError("User skill resource does not exist")
+                text = self.decode(item.value, limit)
+            # 旧沙箱恢复器只处理旧安装记录，虚拟文件始终通过读取工具访问。
+            location = "/skills/custom/" + target if self.sandbox and stored_key == key else None
         return text, location
 
     @measured('skills.catalog')
